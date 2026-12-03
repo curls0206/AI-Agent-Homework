@@ -129,12 +129,12 @@ c.push(table([1800, 7838], null, [
 
 // ---------- 概述 ----------
 c.push(h1("概述"));
-c.push(p("作業 2 的 Agent 已經有完整流程：基準驗證、定位、產生修補、容器內驗證。老師的回饋是流程完整、證據充分，主要的改善方向有兩個：跨行程式碼的替換能力，以及目前沒修成功的漏洞案例，另外要持續保留失敗原因，不要把沒驗證過的修補當成功。這次作業就照這三點做。"));
-c.push(p("我選的技術是改進 Tool 的輸入格式（讓 LLM 可以用行號範圍整段替換），並且在格式出錯時回報明確的原因碼（Error Handling）。是否成功仍然只由原本的 Oracle 判定，也就是修補要通過 baseline 比對的 build、回歸測試和攻擊檢查才算 `verified_fix`，新的格式不會讓任何修補更容易過關。"));
+c.push(p("作業 2 的 Agent 已經能跑完整個流程：先驗證基準、定位、產生修補，再到容器裡驗證。老師的回饋是流程完整，希望我再改善兩件事：跨行程式碼的替換，還有目前沒修成功的案例；另外失敗的原因要繼續留著，沒驗證過的修補不能當成功。這次作業就是照這三點做。"));
+c.push(p("我選的技術是改 Tool 的輸入格式，讓 LLM 可以用行號範圍整段替換，同時在格式出錯時回報明確的原因碼（Error Handling）。成功與否還是只看原本的 Oracle：修補要通過跟 baseline 比對的 build、回歸測試和攻擊檢查，才算 `verified_fix`。新格式只是讓修補比較寫得進去，驗證並沒有變鬆。"));
 
 // ---------- 1 ----------
 c.push(h1("1. 更新後程式碼（Updated Source Code）"));
-c.push(p("原始碼在 https://github.com/curls0206/AI-Agent-Homework，作業 3 新增或修改的部分如下，執行方式寫在 `README.md` 的 3.6。"));
+c.push(p("原始碼放在 https://github.com/curls0206/AI-Agent-Homework，這次新增或修改的檔案如下，執行方式寫在 `README.md` 的 3.6。"));
 c.push(table([3300, 6338], ["檔案", "內容"], [
   ["`src/vulnrepair/block_edit.py`（新增）", "區塊編輯的 Tool：LLM 回傳 JSON，列出要替換的行號範圍和新的程式碼；Tool 檢查後自己產生 unified diff。包含所有格式錯誤的原因碼。"],
   ["`src/vulnrepair/cve_cases.py`（新增）", "載入 `cases/` 裡的真實 CVE 案例，建立 Git 基準版本並填入 harness 的 SHA-256。"],
@@ -148,7 +148,7 @@ c.push(note(testSummary ? `全部測試在 Agent 容器內執行的結果：${te
 
 // ---------- 2 ----------
 c.push(h1("2. 測試集（Test Dataset）"));
-c.push(p("測試集是 5 個真實的 Python CVE，原始碼和 PoC、回歸測試都取自各專案的受影響版本。我挑的是修補範圍小、不需要編譯、也不依賴外部服務的案例，從只改 2 行到需要重寫約 40 行的迴圈都有。每個案例的 scenario 只給 CVE 描述和「問題在哪個函式、哪幾行」，不給修法。"));
+c.push(p("測試集是 5 個真實的 Python CVE，原始碼、PoC 和回歸測試都來自各專案受影響的版本。我挑的是修補範圍小、不用編譯、也不依賴外部服務的案例，從只改 2 行到要重寫約 40 行的迴圈都有。每個案例的 scenario 只告訴 Agent CVE 描述和「問題在哪個函式、哪幾行」，沒有給修法。"));
 c.push(table([1500, 1700, 1100, 1700, 3638], ["案例", "CVE", "CWE", "要改的位置", "Oracle 的判斷依據"], [
   ["urllib3", "CVE-2024-37891", "CWE-522", "類別常數，2 行", "跨網域轉址時，Proxy-Authorization 標頭不可被帶到新主機"],
   ["deepdiff", "CVE-2025-58367", "CWE-915", "`_get_nested_obj`，6 行", "路徑不可經由 `__dunder__` 屬性走到模組層級物件"],
@@ -156,12 +156,12 @@ c.push(table([1500, 1700, 1100, 1700, 3638], ["案例", "CVE", "CWE", "要改的
   ["webob", "CVE-2024-42353", "CWE-601", "`_HTTPMove.__call__`，11 行", "`//attacker.com` 不可變成指向外部主機的轉址，一般路徑照常運作"],
   ["idna", "CVE-2024-3651", "CWE-407", "`valid_contextj`，約 40 行迴圈", "超長標籤的處理時間要回到線性，合法標籤的結果不變"],
 ], { splitRows: true }));
-c.push(p("每個案例 × 3 次 × 2 個版本，共 30 次執行。Before 和 After 用同一個模型（llama3.3:70b）、同樣的提示詞上下文、同樣的預算（最多 3 輪、每輪 1 個候選）和同一個 Oracle，兩版交錯執行以避免順序造成偏差。", { spacing: { before: 80, after: 40 } }));
+c.push(p("每個案例跑 3 次、兩個版本，共 30 次。Before 和 After 用同一個模型（llama3.3:70b）、同樣的案例資訊、同樣的預算（最多 3 輪、每輪 1 個候選）和同一個 Oracle，兩版交錯執行，避免先後順序影響結果。", { spacing: { before: 80, after: 40 } }));
 c.push(h2("測試集的限制"));
-c.push(bullet("案例只有 5 個，比規範建議的 10 個少，所以用重複 3 次補足樣本，但這不等於 10 個不同的漏洞。"));
-c.push(bullet("原本的 webob 定位說明最後一句寫了修法（應該拒絕 `//` 開頭的位置），這是修法層級的提示，我刪掉了那一句，其餘照原樣。"));
-c.push(bullet("idna 的 CVE 描述本身就寫了 `else: break`，等於把修法講出來，這個案例拿到的資訊比其他案例多。我保留它，但解讀時要考慮這點。"));
-c.push(bullet("案例原始碼是 Windows 檢出的 CRLF 換行，模型寫的 diff 是 LF，第一次試跑 10 次全部在套用修補時失敗。我把案例統一轉成 LF，Agent 本身沒有處理 CRLF，這是目前的限制。"));
+c.push(bullet("案例只有 5 個，比規範建議的 10 個少。我用每案重複 3 次來補樣本數，但這跟 10 個不同的漏洞不一樣。"));
+c.push(bullet("webob 原本的定位說明最後一句把修法寫出來了（要拒絕 `//` 開頭的位置），這等於給提示，所以我把那句刪掉，其他照原樣。"));
+c.push(bullet("idna 的 CVE 描述本身就寫了 `else: break`，等於講出修法，這個案例拿到的資訊比別的案例多。我還是留著，但看結果時要把這點算進去。"));
+c.push(bullet("案例原始碼是在 Windows 上檢出的，換行是 CRLF，模型寫出來的 diff 是 LF，第一次試跑 10 次全部卡在套用修補。我把案例全部轉成 LF 才解決。Agent 本身還是不會處理 CRLF，這是現在的限制。"));
 
 // ---------- 3 ----------
 c.push(h1("3. 改進前／改進後差異"));
@@ -171,9 +171,9 @@ c.push(table([1300, 4169, 4169], ["", "Before（作業 2，`ollama-replacement`�
   ["錯誤處理", "對不上就是一般例外，原因混在訊息裡", "固定的原因碼：`invalid_json`、`no_edits`、`bad_edit`、`missing_anchor`、`anchor_mismatch`、`out_of_context`、`bad_range`、`overlapping_edits`、`no_change`，都寫進追蹤"],
   ["驗證", "Critic 預審、Podman 容器內的 build／回歸／PoC", "完全相同，沒有任何放寬"],
 ], { splitRows: true, firstColBold: true }));
-c.push(p("兩版差異不只是「格式」一項。After 還有兩個附帶的修改：新程式碼只取相對縮排（試跑時發現模型會整段多縮排 4 格），以及提示詞裡的失敗回饋改成乾淨的清單（Before 的提示詞會把「- none」這類字串當成上一輪的失敗原因）。Before 為了和作業 2 繳交的版本一致，這兩處我沒有動。", { spacing: { before: 80, after: 40 } }));
+c.push(p("兩版的差別其實不只格式。After 還多了兩個小改動：新程式碼只取相對縮排（試跑時發現模型會整段多縮排 4 格），還有提示詞裡的失敗回饋改成乾淨的清單（Before 會把「- none」這種佔位字串當成上一輪的失敗原因）。這兩處 Before 我沒動，因為要跟作業 2 繳交的版本一致。", { spacing: { before: 80, after: 40 } }));
 c.push(h2("一個具體的例子：webob 的同一個修補"));
-c.push(p("下面是 webob 第 1 次執行時，兩版各自產生的第一個候選修補（節錄）。Before 要在原本那一行的位置加入一個 `if`，但格式只能換掉一行，所以模型把整個敘述擠在一行裡，還多寫了一個 `:`，結果是語法錯誤的 Python，Oracle 在回歸測試就拒絕了，它重試 3 輪都沒成功。After 直接插入兩行，1 輪就通過 Oracle。"));
+c.push(p("下面是 webob 第 1 次執行時，兩版各自的第一個候選修補（節錄）。Before 想在原本那行前面加一個 `if`，但格式一次只能換一行，模型就把整段擠在同一行，還多打了一個 `:`，變成語法錯誤的 Python，Oracle 在回歸測試就擋下來了。它的兩個候選都是這樣，3 輪都沒成功。After 直接插入兩行，1 輪就通過 Oracle。"));
 c.push(p("Before：", { spacing: { before: 40, after: 20 }, run: { bold: true } }));
 c.push(codeBox(tail(firstDiff("before", "webob-42353")).split("\n").slice(3).join("\n")));
 c.push(p("After：", { spacing: { before: 60, after: 20 }, run: { bold: true } }));
@@ -183,13 +183,13 @@ c.push(gap());
 // ---------- 4 ----------
 c.push(h1("4. 實驗報告（Experiment Report）"));
 c.push(h2("4.1 問題（Problem）"));
-c.push(p("作業 2 的 Agent 有兩個案例沒修成功。cwe78（命令注入）查證據發現原因不在模型不會修，而在 Tool 的輸入格式：要修的敘述橫跨三行時，單行格式根本比對不到，模型即使想出正確的修法也寫不進去。cwe22（路徑穿越，強化 PoC）則是模型寫的修補太弱，被 Oracle 拒絕，那是修補品質的問題，不是格式問題，這次的強化解決不了它。老師的回饋也指向跨行替換的能力。所以這次要處理的問題是：Agent 沒辦法表達跨行的修補。"));
+c.push(p("作業 2 有兩個案例沒修成功。cwe78（命令注入）我回頭看證據，問題不在模型不會修，而是 Tool 的輸入格式：要修的敘述分成三行，單行格式比對不到，模型就算想到正確的改法也寫不進去。cwe22（路徑穿越，強化過的 PoC）是另一回事，模型寫的修補太弱，被 Oracle 擋下，這是修補品質的問題，跟格式無關，這次的強化幫不上它。老師的回饋也提到跨行替換，所以這次要解決的就是：Agent 沒辦法表達跨行的修補。"));
 c.push(h2("4.2 功能強化（Technical Enhancement）"));
-c.push(p("我把 LLM 的輸出改成行號範圍的區塊編輯。流程是：LLM 看到帶行號的原始碼，回傳 `{\"edits\":[{\"start_line\", \"end_line\", \"old_first_line\", \"new_lines\"}]}`；Tool 先確認範圍合法、`old_first_line` 真的對得上那一行（防止模型看錯行號）、各段之間沒有重疊，然後自己算出 unified diff，再交給原本的 Critic 和 Oracle。任何一項不合就丟出原因碼，不會猜著套用。這個設計用到的是規範列的 Tool 輸入格式（Tool Selection 的延伸）和 Error Handling。"));
+c.push(p("我把 LLM 的輸出改成用行號範圍做區塊編輯。流程是這樣：LLM 看到有行號的原始碼，回傳 `{\"edits\":[{\"start_line\", \"end_line\", \"old_first_line\", \"new_lines\"}]}`；Tool 先檢查範圍合不合法、`old_first_line` 是不是真的跟那一行一樣（避免模型看錯行號）、各段之間有沒有重疊，都通過了才自己算出 unified diff，交給原本的 Critic 和 Oracle。任何一項不合就回傳原因碼，不會猜著套用。對應到規範裡的技術，是 Tool 的輸入格式（Tool Selection 的延伸）加上 Error Handling。"));
 c.push(h2("4.3 實驗設計"));
-c.push(bullet("自變數：產生修補的 Tool 格式（Before／After），其他條件相同，見第 2 節。"));
-c.push(bullet("成功的唯一標準：被選用的候選取得 Oracle 的 `verified_fix`。例外、崩潰、沒有候選一律算失敗並記錄原因。"));
-c.push(bullet("指標：成功率、平均輪數、平均 LLM 呼叫數、延遲、Tool 成功率（LLM 的呼叫是否產出能通過預審的 diff）。每個 run 的呼叫數就是輪數，因為每輪呼叫一次。"));
+c.push(bullet("自變數是產生修補的 Tool 格式（Before／After），其他條件一樣，見第 2 節。"));
+c.push(bullet("成功只有一個標準：被選中的候選拿到 Oracle 的 `verified_fix`。例外、崩潰、沒有候選都算失敗，並記下原因。"));
+c.push(bullet("指標有成功率、平均輪數、平均 LLM 呼叫數、耗時，還有 Tool 成功率（LLM 的回覆有沒有被 Tool 拒絕、轉不成 diff）。資料裡每個 run 的呼叫數都等於輪數，所以這兩個數字會一樣。"));
 c.push(h2("4.4 結果"));
 c.push(table([4000, 2819, 2819], ["指標", "Before", "After"], [
   ["成功率（`verified_fix`）", B.rate, A.rate],
@@ -209,22 +209,22 @@ c.push(table([1700, 3969, 3969], ["案例", "Before", "After"], CASES.filter((k)
   k[1], reasonText("before", k[0]), reasonText("after", k[0]),
 ]), { firstColBold: true, splitRows: true }));
 c.push(h2("4.5 分析"));
-c.push(bullet(`**成功率**：After ${A.rate}，Before ${B.rate}。差距全部來自 pip 和 webob，這兩個都要改多行或加一段判斷。urllib3 和 deepdiff 只改單行或幾行，兩版都 3/3，格式不構成差別。`.replace(/\*\*/g, "")));
-c.push(bullet(`**輪數與延遲**：成功時 After 平均 ${A.roundsOk} 輪，Before ${B.roundsOk} 輪。整體耗時下降（${B.wall} → ${A.wall} 秒）主要是因為 Before 失敗時會用滿 3 輪。這不是模型變快，是少重試。`));
-c.push(bullet("**Tool 成功率**：After 比 Before 低（" + A.tool + " 對 " + B.tool + "），因為 After 的檢查更嚴，範圍重疊或行號對不上會直接擋下並留下原因。Before 的 100% 並不代表修補是對的，上面 webob 的例子裡 Before 的 diff 也通過了預審，但內容是語法錯誤。所以這個指標只能說明格式有沒有出錯，不能代表修補品質。"));
-c.push(bullet("**沒解決的案例**：idna 兩版都只有 1/3。After 失敗的 2 次，共 4 個候選都在回歸測試被 Oracle 擋下，其中一次還有 1 次 LLM 呼叫因為修改範圍重疊被格式檢查擋下。例如第 1 次的候選在 `if ...:` 後面直接接 `elif`，是語法錯誤的程式，沒有被當成成功。這個案例要重寫迴圈的邏輯，格式只是讓修補寫得進去，寫得對不對還是看模型，從失敗內容看這部分是模型這邊的限制。"));
-c.push(bullet("**未驗證的修補沒有被當成成功**：兩版所有失敗的 run 都留下 Oracle 的拒絕階段或 LLM 呼叫的原因碼，沒有任何一個 run 在沒有 `verified_fix` 的情況下被算成功。"));
+c.push(bullet(`成功率：After ${A.rate}，Before ${B.rate}。差距全部來自 pip 和 webob，這兩個都要改多行或加一段判斷。urllib3 和 deepdiff 只要改幾行，兩版都 3/3，格式沒造成差別。`));
+c.push(bullet(`輪數與耗時：成功的 run 平均輪數，After ${A.roundsOk}、Before ${B.roundsOk}。整體耗時從 ${B.wall} 秒降到 ${A.wall} 秒，主要是 Before 失敗時多半跑滿 3 輪（7 次失敗裡有 6 次），不是模型變快，只是少重試。`));
+c.push(bullet("Tool 成功率：After 是 " + A.tool + "，比 Before 的 " + B.tool + " 低，因為 After 檢查比較嚴，範圍重疊或行號對不上會直接擋下並留下原因。反過來 Before 的 100% 也不代表修補是對的，前面 webob 的例子裡 Before 的 diff 一樣過了預審，內容卻是語法錯誤。所以這個指標只看格式有沒有出錯，看不出修補好不好。"));
+c.push(bullet("沒解決的案例：idna 兩版都只有 1/3。After 失敗的 2 次共 4 個候選，全部在回歸測試被 Oracle 擋下，其中一次還有 1 次 LLM 呼叫因為修改範圍重疊被格式檢查擋下。例如第 1 次的候選在 `if ...:` 後面直接接 `elif`，是語法錯誤，沒有被當成成功。這個案例要重寫迴圈的邏輯，格式只是讓修補寫得進去，寫得對不對還是看模型，從失敗的內容看，主要是模型自己的限制。"));
+c.push(bullet("沒有把未驗證的修補當成成功：兩版所有失敗的 run 都留有 Oracle 的拒絕階段或 LLM 呼叫失敗的原因碼，沒有任何一個 run 在沒拿到 `verified_fix` 的情況下被算成功。"));
 c.push(h2("4.6 這個實驗不能證明的事（效度）"));
-c.push(bullet("樣本小：5 個案例，每邊 15 次執行，我沒有做顯著性檢定。「87% 對 53%」是這批資料的結果，不能直接推廣。LLM 本來就有隨機性，idna 這類案例的 1/3 或許只是運氣。"));
-c.push(bullet("改變的不只一項：格式、相對縮排、乾淨的失敗回饋三件事同時改，我沒有逐項拿掉來測，所以不能把全部進步歸功於「跨行替換」。從 webob 和 pip 的失敗內容看，格式限制是主因，但這是觀察，不是控制實驗的結論。"));
-c.push(bullet(`After 的設計不是一次定案：我先在作業 2 的 cwe78 範例上試跑，發現縮排問題後才加入相對縮排；第一輪正式實驗後又發現一個 bug（diff 結尾有空白行時，hunk 的行數標頭會多算，被 Critic 判定行數不符，deepdiff 因此 0/3）。修正前 After 是 ${A1.rate}，修正後是 ${A.rate}。修正前的結果保留在 \`evidence/run1_after_with_blank_context_bug/\`。這個 bug 是我的實作錯誤，不是技術的限制，但這代表 After 有為了這批案例而調整過，Before 沒有。`));
-c.push(bullet("只用一個模型（llama3.3:70b），換成較小的模型結果可能不同；我沒有驗證。"));
+c.push(bullet("樣本小：只有 5 個案例，每邊 15 次，我也沒做顯著性檢定。「87% 對 53%」只是這批資料的結果，不能直接推到別的地方。LLM 本來就有隨機性，idna 的 1/3 搞不好只是運氣。"));
+c.push(bullet("改的不只一項：格式、相對縮排、乾淨的失敗回饋三件事同時改，我沒有逐項拿掉來測，所以不能把進步全算在跨行替換上。從 webob 和 pip 的失敗內容看，格式限制應該是主因，但這只是觀察，不是控制實驗得到的結論。"));
+c.push(bullet(`After 不是一次定案的：我先在作業 2 的 cwe78 範例上試跑，發現縮排問題才加了相對縮排；第一輪正式實驗後又發現一個 bug（diff 結尾有空白行時，hunk 標頭的行數會多算，Critic 判定行數不符，deepdiff 因此 0/3）。修正前 After 是 ${A1.rate}，修正後是 ${A.rate}，修正前的結果留在 \`evidence/run1_after_with_blank_context_bug/\`。這個 bug 是我實作的錯，不是技術本身的限制，但也表示 After 是看過這批案例才調整的，Before 沒有。`));
+c.push(bullet("只用一個模型（llama3.3:70b），換小一點的模型結果可能不同，我沒測。"));
 
 // ---------- 5 ----------
 c.push(h1("5. 結論（Conclusion）"));
-c.push(p(`這次的強化針對作業 2 看到的限制：Agent 沒辦法表達跨行修補。把 Tool 的輸入格式從單行替換改成行號範圍的區塊編輯之後，在 5 個真實 CVE、每案 3 次的實驗中，成功率從 ${B.rate} 上升到 ${A.rate}，成功的 run 平均從 ${B.roundsOk} 輪降到 ${A.roundsOk} 輪。進步集中在 pip 和 webob 這類需要多行修補的案例；單行就能修的案例沒有差別。`));
-c.push(p("結果要保守解讀。樣本只有 30 次執行，三項修改沒有分開測，After 也有為了案例調整過的痕跡。我能確定的是：改了格式之後，之前因為寫不進去而失敗的案例有一部分能修成功，而且所有成功都經過原本的 Oracle 驗證，沒有放寬標準。"));
-c.push(p("還沒做到的部分：idna 這類需要重寫邏輯的案例仍然不穩定；Agent 沒有處理 CRLF 換行；案例數量比規範建議的少。作業 4 會補更多案例（包含編譯型的 C 案例），並考慮把三項修改拆開測，另外評估讓 LLM 根據 Oracle 的失敗證據先寫出根因再重寫（Self-Reflection），看能不能改善 idna 這類案例。"));
+c.push(p(`這次針對的是作業 2 看到的限制：Agent 寫不出跨行修補。我把 Tool 的輸入格式從單行替換改成行號範圍的區塊編輯，在 5 個真實 CVE、每案 3 次的實驗裡，成功率從 ${B.rate} 升到 ${A.rate}，成功的 run 平均輪數從 ${B.roundsOk} 降到 ${A.roundsOk}。進步集中在 pip 和 webob 這類要多行修補的案例，單行就能修的案例沒差。`));
+c.push(p("這個結果要小心看。只有 30 次執行，三項修改沒有分開測，After 也是看過案例後才調整的。我比較有把握的是：改了格式之後，原本因為寫不進去而失敗的案例，有一部分修成功了，而且每個成功都通過原本的 Oracle，驗證標準沒有放寬。"));
+c.push(p("還沒做到的有：idna 這種要重寫邏輯的案例還是不穩定；Agent 不會處理 CRLF 換行；案例數也比規範建議的少。作業 4 打算把案例補到 10 個以上（包含需要編譯的 C 案例），也想把三項修改拆開測，另外看看讓 LLM 依 Oracle 的失敗證據先寫出根因再重寫（Self-Reflection），能不能改善 idna 這類案例。"));
 
 const doc = new Document({
   creator: "vulnrepair", title: "指定作業 3：Agent 功能強化與實驗",
