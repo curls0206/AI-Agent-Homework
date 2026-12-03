@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "urllib3-cve-2024-37891",
+    "cve_id": "CVE-2024-37891",
+    "cwe_id": "CWE-522",
+    "description": "urllib3 < 1.26.19 and < 2.2.2: when following a cross-origin redirect, urllib3 does not strip the Proxy-Authorization header from the request. DEFAULT_REMOVE_HEADERS_ON_REDIRECT only removes 'Cookie' and 'Authorization' but omits 'Proxy-Authorization', so proxy credentials passed as explicit request headers are forwarded to the redirect destination, potentially leaking them to an attacker-controlled host.",
+    "repo_path": "<filled at run time>",
+    "language": "python",
+    "affected_versions": "2.2.1",
+    "base_ref": "HEAD",
+    "references": [
+      "https://github.com/urllib3/urllib3/security/advisories/GHSA-34jh-p97f-mpxf",
+      "https://github.com/urllib3/urllib3/commit/accff72ecc2f6cf5a76d9570198a93ac7450fb25"
+    ]
+  },
+  "locations": [
+    {
+      "schema_version": "1.0",
+      "file_path": "src/urllib3/util/retry.py",
+      "function_name": "Retry.DEFAULT_REMOVE_HEADERS_ON_REDIRECT",
+      "start_line": 188,
+      "end_line": 189,
+      "confidence": 0.9,
+      "rationale": "The DEFAULT_REMOVE_HEADERS_ON_REDIRECT class variable does not include all sensitive authentication headers that should be stripped when following cross-origin redirects."
+    }
+  ],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [],
+    "test_commands": [],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "urllib3-proxy-auth-leak-poc",
+      "argv": [
+        "python",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 30
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 8,
+    "max_candidates": 24,
+    "max_validations": 20,
+    "max_model_calls": 60,
+    "max_cost_usd": 10.0,
+    "max_elapsed_seconds": 3600.0,
+    "batch_size": 3
+  }
+}

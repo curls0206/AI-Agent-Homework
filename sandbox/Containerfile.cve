@@ -1,0 +1,11 @@
+# Sandbox for the real-CVE cases of assignment 3: same pinned base as Containerfile, plus the
+# few pure-Python packages that the cases' regression tests import (versions as in each case's
+# original Dockerfile). Built once with network access; every run itself has no network.
+FROM python:3.11-alpine@sha256:25976e9d34a0fab1f278cae931f34c8303d97bf0c0d7f85b6b4dcf641d7702a4
+
+RUN pip install --no-cache-dir pytest==8.3.5 orderly-set==5.4.1 markupsafe==2.1.5 \
+    && addgroup -g 10001 runner \
+    && adduser -D -H -u 10001 -G runner runner
+
+WORKDIR /workspace
+USER 10001:10001

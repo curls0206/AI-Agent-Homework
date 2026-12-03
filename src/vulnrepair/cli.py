@@ -27,6 +27,7 @@ from .contracts import (
 from .course_fixtures import fixture_names, write_fixture
 from .demo import demo_scenario
 from .models import GitSnapshotContextProvider, ModelPoolGenerator
+from .block_edit import OllamaBlockClient
 from .ollama_client import OllamaModelClient, OllamaReplacementClient
 from .ollama_localizer import OllamaLocalizer
 from .oracle import VerificationOracle
@@ -184,11 +185,12 @@ def _add_budget_arguments(parser: argparse.ArgumentParser) -> None:
 def _add_generator_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--generator",
-        choices=("static", "codex", "ollama", "ollama-replacement"),
+        choices=("static", "codex", "ollama", "ollama-replacement", "ollama-block"),
         default="static",
         help=(
             "use scenario candidates, local Codex CLI, or a remote Ollama server; "
-            "ollama-replacement asks for old→new JSON and builds the diff internally"
+            "ollama-replacement asks for single-line old→new JSON and builds the diff internally; "
+            "ollama-block asks for line-range edits (multi-line statements and blocks)"
         ),
     )
     parser.add_argument(
@@ -391,14 +393,18 @@ def _make_generator(arguments: argparse.Namespace, scenario: Scenario) -> Genera
     if generator == "static":
         return StaticGenerator(scenario.candidates)
 
-    if generator in ("ollama", "ollama-replacement"):
+    if generator in ("ollama", "ollama-replacement", "ollama-block"):
         model_ids = tuple(getattr(arguments, "ollama_model", None) or ("kimi-k2.7-code:cloud",))
         if len(model_ids) != len(set(model_ids)):
             raise ValueError("Ollama model IDs must be unique")
         base_url: str = getattr(arguments, "ollama_host", "http://localhost:11434")
         timeout: float = getattr(arguments, "ollama_timeout_seconds", 300.0)
         api_key: str = getattr(arguments, "ollama_api_key", "")
-        client_cls = OllamaReplacementClient if generator == "ollama-replacement" else OllamaModelClient
+        client_cls = {
+            "ollama": OllamaModelClient,
+            "ollama-replacement": OllamaReplacementClient,
+            "ollama-block": OllamaBlockClient,
+        }[generator]
         clients = tuple(
             client_cls(
                 model_id=model_id,

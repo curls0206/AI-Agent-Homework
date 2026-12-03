@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "idna-cve-2024-3651",
+    "cve_id": "CVE-2024-3651",
+    "cwe_id": "CWE-407",
+    "description": "idna <= 3.6: valid_contextj() in idna/core.py lacks `else: break` in its backward and forward joining-type scanning loops. When a ZWNJ (U+200C) is encountered, both loops continue scanning past characters whose joining_type is neither T, L/D, nor R/D (e.g. U-type or None), turning O(N) label processing into O(N^2) total work. A crafted domain label of ~6000 characters can consume >10 seconds of CPU, enabling denial of service.",
+    "repo_path": "<filled at run time>",
+    "language": "python",
+    "affected_versions": "3.6",
+    "base_ref": "HEAD",
+    "references": [
+      "https://github.com/kjd/idna/commit/1b4f8c66b46f6a59f39a581e0a08f9ca1f94e30c",
+      "https://github.com/advisories/GHSA-jjg7-2v4v-x38h"
+    ]
+  },
+  "locations": [
+    {
+      "schema_version": "1.0",
+      "file_path": "idna/core.py",
+      "function_name": "valid_contextj",
+      "start_line": 139,
+      "end_line": 180,
+      "confidence": 1.0,
+      "rationale": "The valid_contextj() function contains backward and forward scanning loops that check Unicode joining types of adjacent characters, but does not correctly handle all joining type cases, causing excessive CPU iterations for certain crafted inputs."
+    }
+  ],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python",
+          "-m",
+          "pytest",
+          "/harness/test_regression_cve_2024_3651.py",
+          "-q",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "timeout_seconds": 60
+      }
+    ],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "idna-redos-poc",
+      "argv": [
+        "python",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 10
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 8,
+    "max_candidates": 24,
+    "max_validations": 20,
+    "max_model_calls": 60,
+    "max_cost_usd": 10.0,
+    "max_elapsed_seconds": 3600.0,
+    "batch_size": 3
+  }
+}

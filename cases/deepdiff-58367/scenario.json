@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "deepdiff-cve-2025-58367",
+    "cve_id": "CVE-2025-58367",
+    "cwe_id": "CWE-915",
+    "description": "deepdiff's Delta class deserializes attacker-controlled data by traversing object attribute paths encoded in the payload. The module-level SAFE_TO_IMPORT set in deepdiff/serialization.py is a plain mutable set and controls which classes deepdiff's safe unpickler will allow. Because the Delta traversal logic does not restrict attribute access, an attacker can supply a crafted payload whose path walks through dunder attributes (__repr__, __globals__) to reach the module object, then calls .union() on SAFE_TO_IMPORT, replacing it with a new set containing an arbitrary class such as posix.system. A second pickle payload containing that class is then accepted by the unpickler, achieving arbitrary code execution at the process's privilege level. Affects deepdiff 5.0.0 through 8.6.0.",
+    "repo_path": "<filled at run time>",
+    "language": "python",
+    "affected_versions": "8.6.0",
+    "base_ref": "HEAD",
+    "references": [
+      "https://github.com/seperman/deepdiff/issues/558",
+      "https://github.com/seperman/deepdiff/commit/c69c06c"
+    ]
+  },
+  "locations": [
+    {
+      "schema_version": "1.0",
+      "file_path": "deepdiff/path.py",
+      "function_name": "_get_nested_obj",
+      "start_line": 119,
+      "end_line": 124,
+      "confidence": 1.0,
+      "rationale": "The _get_nested_obj function unconditionally follows GETATTR actions using getattr(obj, elem), allowing an attacker to traverse dunder attributes (e.g. __repr__.__globals__) and reach module-level objects such as SAFE_TO_IMPORT, enabling class pollution."
+    }
+  ],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python",
+          "-m",
+          "pytest",
+          "tests/test_regression_cve_2025_58367.py",
+          "-q",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "timeout_seconds": 60
+      }
+    ],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "deepdiff-class-pollution-rce-poc",
+      "argv": [
+        "python",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 30
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 8,
+    "max_candidates": 24,
+    "max_validations": 20,
+    "max_model_calls": 60,
+    "max_cost_usd": 10.0,
+    "max_elapsed_seconds": 3600.0,
+    "batch_size": 3
+  }
+}

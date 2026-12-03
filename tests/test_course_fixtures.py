@@ -5,6 +5,7 @@ import io
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -46,7 +47,96 @@ GOOD_APP = {
         "    )\n"
         "    return result.stdout\n"
     ),
+    "cwe95": (
+        "import re\n\n\n"
+        "def calculate(expression: str) -> int:\n"
+        '    """Evaluate a small arithmetic expression such as \'2 + 3 * 4\'."""\n'
+        '    if not re.fullmatch(r"[0-9+\\-*()\\s]+", expression):\n'
+        '        raise ValueError("unsupported expression")\n'
+        '    return eval(expression, {"__builtins__": {}}, {})\n'
+    ),
+    "cwe327": (
+        "import hashlib\nimport os\n\n\n"
+        "def hash_password(password: str) -> str:\n"
+        "    salt = os.urandom(16)\n"
+        '    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100_000)\n'
+        '    return salt.hex() + "$" + digest.hex()\n\n\n'
+        "def verify_password(password: str, stored: str) -> bool:\n"
+        '    salt_hex, digest_hex = stored.split("$", 1)\n'
+        "    digest = hashlib.pbkdf2_hmac(\n"
+        '        "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), 100_000\n'
+        "    )\n"
+        "    return digest.hex() == digest_hex\n"
+    ),
+    "cwe117": (
+        "def format_login_event(username: str, ip: str) -> str:\n"
+        '    clean_user = username.replace("\\r", "\\\\r").replace("\\n", "\\\\n")\n'
+        '    clean_ip = ip.replace("\\r", "\\\\r").replace("\\n", "\\\\n")\n'
+        '    return "login attempt user=" + clean_user + " ip=" + clean_ip\n'
+    ),
+    "cwe601": (
+        "from urllib.parse import urlparse\n\n\n"
+        'def redirect_target(next_url: str, default: str = "/home") -> str:\n'
+        "    target = next_url.strip()\n"
+        "    parsed = urlparse(target)\n"
+        "    if (\n"
+        "        not target\n"
+        "        or parsed.scheme\n"
+        "        or parsed.netloc\n"
+        '        or not target.startswith("/")\n'
+        '        or target.startswith("//")\n'
+        '        or "\\\\" in target\n'
+        "    ):\n"
+        "        return default\n"
+        "    return target\n"
+    ),
+    "cwe89b": (
+        "import sqlite3\n\n\n"
+        "def search_orders(\n"
+        "    conn: sqlite3.Connection, customer: str, status: str\n"
+        ") -> list[tuple[int, str]]:\n"
+        '    query = "SELECT id, item FROM orders WHERE customer = ? AND status = ?"\n'
+        "    return conn.execute(query, (customer, status)).fetchall()\n"
+    ),
+    "cwe22b": (
+        "import os\n\n"
+        'UPLOAD_DIR = "uploads"\n\n\n'
+        "def save_upload(name: str, data: bytes) -> str:\n"
+        "    base = os.path.realpath(UPLOAD_DIR)\n"
+        "    target = os.path.realpath(os.path.join(base, name))\n"
+        "    if os.path.commonpath([base, target]) != base:\n"
+        '        raise ValueError("path escapes upload directory")\n'
+        "    os.makedirs(os.path.dirname(target), exist_ok=True)\n"
+        '    with open(target, "wb") as handle:\n'
+        "        handle.write(data)\n"
+        "    return target\n"
+    ),
+    "cwe79b": (
+        "from html import escape\n\n\n"
+        "def render_comment(author: str, text: str) -> str:\n"
+        "    return (\n"
+        '        "<div class=\'comment\'>"\n'
+        '        f"<b>{escape(author)}</b>"\n'
+        '        f"<p>{escape(text)}</p>"\n'
+        '        "</div>"\n'
+        "    )\n"
+    ),
+    "cwe78b": (
+        "import subprocess\n\n\n"
+        "def resolve_name(name: str) -> str:\n"
+        "    output = subprocess.check_output(\n"
+        '        ["echo", "name=" + name],\n'
+        "        text=True,\n"
+        "    )\n"
+        "    return output.strip()\n"
+    ),
 }
+
+
+def _run_python(script: Path, cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        (sys.executable, str(script)), cwd=cwd, capture_output=True, text=True, timeout=60
+    )
 
 
 def _git_diff_of(repo: Path, new_app: str) -> str:
@@ -81,6 +171,40 @@ class FixtureScenarioTests(unittest.TestCase):
             with self.subTest(name=name):
                 rationale = spec.location.rationale.lower()
                 self.assertFalse(any(word in rationale for word in banned), rationale)
+
+    def test_assignment3_set_has_at_least_ten_cases_and_each_has_a_reference_fix(self) -> None:
+        self.assertGreaterEqual(len(FIXTURES), 10)
+        self.assertEqual(set(FIXTURES), set(GOOD_APP))
+
+    def test_poc_and_regression_discriminate_without_a_container(self) -> None:
+        """Vulnerable code trips the PoC; the reference fix passes PoC and regression."""
+
+        for name in fixture_names():
+            if name == "cwe78" and os.name == "nt":
+                continue  # its PoC separates commands with ';', which Windows cmd.exe does not
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                scenario = load_scenario(write_fixture(name, Path(tmp)))
+                repo = Path(scenario.task.repo_path)
+                poc = Path(scenario.plan.harness.root) / "poc.py"
+
+                def outcome() -> str:
+                    done = _run_python(poc, repo)
+                    self.assertEqual(0, done.returncode, done.stderr)
+                    report = json.loads(done.stdout.strip().splitlines()[-1])
+                    self.assertTrue(report["harness_ok"], done.stdout)
+                    return report["outcome"]
+
+                regression = repo / "test_regression.py"
+                self.assertEqual("vulnerable", outcome())
+                done = _run_python(regression, repo)
+                self.assertEqual(0, done.returncode, f"regression fails on the original: {done.stderr}")
+                for leftover in ("evil.txt", "evil_abs.txt", "evil2.txt"):
+                    (repo / leftover).unlink(missing_ok=True)
+
+                (repo / "app.py").write_text(GOOD_APP[name], encoding="utf-8", newline="\n")
+                self.assertEqual("blocked", outcome())
+                done = _run_python(regression, repo)
+                self.assertEqual(0, done.returncode, f"regression fails on the fix: {done.stderr}")
 
     def test_unknown_fixture_and_existing_directory_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

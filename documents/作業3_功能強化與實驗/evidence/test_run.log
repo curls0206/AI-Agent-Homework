@@ -1,0 +1,7 @@
+........................................................................................................Executing <Task finished name='Task-717' coro=<VerificationOracleTests.test_scanner_harness_failures_are_infrastructure_errors() done, defined at /app/tests/test_oracle.py:421> result=None created at /usr/lib64/python3.13/asyncio/runners.py:101> took 0.146 seconds
+.Executing <Task finished name='Task-722' coro=<VerificationOracleTests.test_security_harness_failures_are_infrastructure_errors() done, defined at /app/tests/test_oracle.py:403> result=None created at /usr/lib64/python3.13/asyncio/runners.py:101> took 0.143 seconds
+...........................................s................s....................
+----------------------------------------------------------------------
+Ran 186 tests in 58.849s
+
+OK (skipped=2)

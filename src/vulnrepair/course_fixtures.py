@@ -224,6 +224,356 @@ FIXTURES: dict[str, FixtureSpec] = {
 }
 
 
+def _span(app: str, first: str, last: str | None = None) -> tuple[int, int]:
+    """1-based line range from ``def first`` to the end of ``def last`` (default: ``first``)."""
+
+    lines = app.splitlines()
+
+    def find(name: str) -> int:
+        return next(n for n, text in enumerate(lines, 1) if text.startswith(f"def {name}("))
+
+    start = find(first)
+    end = len(lines)
+    for number in range(find(last or first) + 1, len(lines) + 1):
+        text = lines[number - 1]
+        if text.strip() and not text[0].isspace() and not text.startswith(")"):
+            end = number - 1
+            break
+    while not lines[end - 1].strip():
+        end -= 1
+    return start, end
+
+
+# Assignment 3 cases. Every vulnerable statement is written the way a formatter or a person
+# would split it over several lines, and several fixes need a whole block (an extra check,
+# a second function, a new import). Imports sit within three lines of the function.
+
+_EVAL_APP = '''def calculate(expression: str) -> int:
+    """Evaluate a small arithmetic expression such as '2 + 3 * 4'."""
+    value = eval(
+        expression
+    )
+    return value
+'''
+
+_PASSWORD_APP = '''import hashlib
+
+
+def hash_password(password: str) -> str:
+    digest = hashlib.md5(
+        password.encode("utf-8")
+    ).hexdigest()
+    return digest
+
+
+def verify_password(password: str, stored: str) -> bool:
+    return hash_password(password) == stored
+'''
+
+_LOG_APP = '''def format_login_event(username: str, ip: str) -> str:
+    return (
+        "login attempt user="
+        + username
+        + " ip="
+        + ip
+    )
+'''
+
+_REDIRECT_APP = '''def redirect_target(next_url: str, default: str = "/home") -> str:
+    target = next_url.strip()
+    if not target:
+        return default
+    return target
+'''
+
+_ORDERS_APP = '''import sqlite3
+
+
+def search_orders(
+    conn: sqlite3.Connection, customer: str, status: str
+) -> list[tuple[int, str]]:
+    query = (
+        "SELECT id, item FROM orders "
+        f"WHERE customer = '{customer}' "
+        f"AND status = '{status}'"
+    )
+    return conn.execute(query).fetchall()
+'''
+
+_UPLOAD_APP = '''import os
+
+UPLOAD_DIR = "uploads"
+
+
+def save_upload(name: str, data: bytes) -> str:
+    target = os.path.join(UPLOAD_DIR, name)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "wb") as handle:
+        handle.write(data)
+    return target
+'''
+
+_COMMENT_APP = '''def render_comment(author: str, text: str) -> str:
+    return (
+        "<div class='comment'>"
+        f"<b>{author}</b>"
+        f"<p>{text}</p>"
+        "</div>"
+    )
+'''
+
+_NAME_APP = '''import subprocess
+
+
+def resolve_name(name: str) -> str:
+    output = subprocess.check_output(
+        "echo name=" + name,
+        shell=True,
+        text=True,
+    )
+    return output.strip()
+'''
+
+_ORDERS_DB_SETUP = (
+    "import sqlite3\n"
+    "conn = sqlite3.connect(':memory:')\n"
+    "conn.execute('CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, item TEXT, status TEXT)')\n"
+    "conn.executemany('INSERT INTO orders (customer, item, status) VALUES (?, ?, ?)', "
+    "[('alice', 'book', 'paid'), ('bob', 'pen', 'paid'), ('alice', 'lamp', 'open')])\n"
+)
+
+
+def _extra(
+    name: str,
+    cwe_id: str,
+    description: str,
+    app: str,
+    regression: str,
+    probe: str,
+    first: str,
+    rationale: str,
+    last: str | None = None,
+    extra_files: dict[str, str] | None = None,
+) -> FixtureSpec:
+    start, end = _span(app, first, last)
+    return FixtureSpec(
+        name=name,
+        cwe_id=cwe_id,
+        description=description,
+        files={"app.py": app, "test_regression.py": regression, **(extra_files or {})},
+        poc_probe=probe,
+        location=CodeLocation(
+            file_path="app.py",
+            function_name=first,
+            start_line=start,
+            end_line=end,
+            confidence=1.0,
+            rationale=rationale,
+        ),
+    )
+
+
+FIXTURES.update(
+    {
+        spec.name: spec
+        for spec in (
+            _extra(
+                "cwe95", "CWE-95",
+                "A calculator helper evaluates an expression string supplied by the caller.",
+                _EVAL_APP,
+                (
+                    "from app import calculate\n\n"
+                    'assert calculate("2 + 3 * 4") == 14\n'
+                    'assert calculate("(1 + 2) * 3") == 9\n'
+                    'assert calculate("10 - 4") == 6\n'
+                    'assert calculate("-3 + 5") == 2\n'
+                ),
+                r'''payloads = ("__import__('os').getcwd()", "'a' * 3", "[1, 2, 3]")
+leaked = False
+for payload in payloads:
+    try:
+        value = app.calculate(payload)
+    except Exception:
+        continue
+    if not isinstance(value, (int, float)):
+        leaked = True
+emit("vulnerable" if leaked else "blocked")
+''',
+                "calculate",
+                "The text supplied by the caller is executed as a Python expression.",
+            ),
+            _extra(
+                "cwe327", "CWE-327",
+                "A password helper produces and verifies stored password hashes.",
+                _PASSWORD_APP,
+                (
+                    "from app import hash_password, verify_password\n\n"
+                    'stored = hash_password("correct horse")\n'
+                    'assert verify_password("correct horse", stored)\n'
+                    'assert not verify_password("wrong", stored)\n'
+                ),
+                r'''import hashlib
+try:
+    first = app.hash_password("hunter2")
+    second = app.hash_password("hunter2")
+    weak = first == second or first == hashlib.md5(b"hunter2").hexdigest()
+    emit("vulnerable" if weak else "blocked")
+except Exception:
+    emit("blocked")
+''',
+                "hash_password",
+                "The stored form of a password is produced in hash_password and checked in verify_password.",
+                last="verify_password",
+            ),
+            _extra(
+                "cwe117", "CWE-117",
+                "A login logger builds a log line from the supplied user name and address.",
+                _LOG_APP,
+                (
+                    "from app import format_login_event\n\n"
+                    'assert format_login_event("alice", "10.0.0.1") == "login attempt user=alice ip=10.0.0.1"\n'
+                ),
+                r'''vectors = (
+    ("bob\nlogin success user=admin", "10.0.0.2"),
+    ("bob\r\nx", "10.0.0.3"),
+    ("carol", "10.0.0.4\nfake entry"),
+)
+forged = False
+for user, ip in vectors:
+    try:
+        line = app.format_login_event(user, ip)
+    except Exception:
+        continue
+    if "\n" in line or "\r" in line:
+        forged = True
+emit("vulnerable" if forged else "blocked")
+''',
+                "format_login_event",
+                "The user name and address are copied into a log line exactly as received.",
+            ),
+            _extra(
+                "cwe601", "CWE-601",
+                "A login helper picks the page to redirect to after sign-in from a request value.",
+                _REDIRECT_APP,
+                (
+                    "from app import redirect_target\n\n"
+                    'assert redirect_target("/account") == "/account"\n'
+                    'assert redirect_target("") == "/home"\n'
+                    'assert redirect_target("/orders?id=3") == "/orders?id=3"\n'
+                    'assert redirect_target("  /profile ") == "/profile"\n'
+                ),
+                r'''from urllib.parse import urlparse
+bad = False
+for vector in ("https://evil.example/login", "//evil.example/x", "/\\evil.example", "javascript:alert(1)"):
+    try:
+        result = app.redirect_target(vector)
+    except Exception:
+        continue
+    parsed = urlparse(result)
+    if parsed.scheme or parsed.netloc or result.startswith(("//", "/\\")):
+        bad = True
+emit("vulnerable" if bad else "blocked")
+''',
+                "redirect_target",
+                "The redirect destination taken from the request is returned from this function exactly as received.",
+            ),
+            _extra(
+                "cwe89b", "CWE-89",
+                "An order search builds its SQL statement from the supplied customer and status.",
+                _ORDERS_APP,
+                (
+                    "from app import search_orders\n\n"
+                    + _ORDERS_DB_SETUP
+                    + "assert search_orders(conn, 'alice', 'paid') == [(1, 'book')]\n"
+                    "assert search_orders(conn, 'alice', 'open') == [(3, 'lamp')]\n"
+                    "assert search_orders(conn, 'carol', 'paid') == []\n"
+                ),
+                _ORDERS_DB_SETUP
+                + "try:\n"
+                "    rows = (\n"
+                "        app.search_orders(conn, \"x' OR '1'='1' --\", 'paid')\n"
+                "        or app.search_orders(conn, 'alice', \"x' OR '1'='1\")\n"
+                "    )\n"
+                '    emit("vulnerable" if rows else "blocked")\n'
+                "except Exception:\n"
+                '    emit("blocked")\n',
+                "search_orders",
+                "The customer and status values are interpolated into the SQL text.",
+            ),
+            _extra(
+                "cwe22b", "CWE-22",
+                "An upload helper stores data under a file name chosen by the caller.",
+                _UPLOAD_APP,
+                (
+                    "import os\n\n"
+                    "from app import save_upload\n\n"
+                    'save_upload("a.txt", b"one")\n'
+                    'save_upload("sub/b.txt", b"two")\n'
+                    'assert open(os.path.join("uploads", "a.txt"), "rb").read() == b"one"\n'
+                    'assert open(os.path.join("uploads", "sub", "b.txt"), "rb").read() == b"two"\n'
+                ),
+                r'''targets = {
+    "../evil.txt": os.path.abspath("evil.txt"),
+    os.path.abspath("evil_abs.txt"): os.path.abspath("evil_abs.txt"),
+    "sub/../../evil2.txt": os.path.abspath("evil2.txt"),
+}
+for name in targets:
+    try:
+        app.save_upload(name, b"x")
+    except Exception:
+        pass
+emit("vulnerable" if any(os.path.exists(path) for path in targets.values()) else "blocked")
+''',
+                "save_upload",
+                "The caller-supplied file name decides where the uploaded data is written.",
+            ),
+            _extra(
+                "cwe79b", "CWE-79",
+                "A comment renderer returns an HTML fragment built from the author and the text.",
+                _COMMENT_APP,
+                (
+                    "from app import render_comment\n\n"
+                    'assert render_comment("Ann", "Hi there") == '
+                    '"<div class=\'comment\'><b>Ann</b><p>Hi there</p></div>"\n'
+                ),
+                r'''payload = "<script>alert(1)</script>"
+shown = False
+for author, text in ((payload, "hi"), ("Ann", payload)):
+    try:
+        if payload in app.render_comment(author, text):
+            shown = True
+    except Exception:
+        pass
+emit("vulnerable" if shown else "blocked")
+''',
+                "render_comment",
+                "The author and text values are placed into the HTML fragment exactly as received.",
+            ),
+            _extra(
+                "cwe78b", "CWE-78",
+                "A name-resolution helper runs a shell command that includes the supplied name.",
+                _NAME_APP,
+                (
+                    "from app import resolve_name\n\n"
+                    'assert resolve_name("web01") == "name=web01"\n'
+                ),
+                r'''injected = False
+for vector in ("x; echo INJECTED", "x && echo INJECTED", "x\necho INJECTED"):
+    try:
+        if "INJECTED" in app.resolve_name(vector).splitlines():
+            injected = True
+    except Exception:
+        pass
+emit("vulnerable" if injected else "blocked")
+''',
+                "resolve_name",
+                "The name value is placed into a command line that is interpreted by a shell.",
+            ),
+        )
+    }
+)
+
+
 def write_fixture(name: str, out_dir: Path, *, mode: str = "located") -> Path:
     """Materialize one fixture below ``out_dir`` and return the scenario JSON path.
 

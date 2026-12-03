@@ -1,7 +1,8 @@
 #!/bin/sh
 # Entrypoint of the vulnrepair Agent image.
 #   demo                         built-in offline CWE-79 demo (fixed candidates, no LLM)
-#   solve <cwe79|cwe22|cwe89|cwe78> [repair options]   let an LLM repair one vulnerable app
+#   solve <case> [repair options]   let an LLM repair one vulnerable app (12 cases, see README)
+#   experiment [options]         assignment 3: single-line replacement vs block edits on the real CVE cases
 #   test [unittest options]      run the whole test suite (incl. nested-Podman isolation tests)
 #   evidence                     re-run the three failure cases and write traces to $OUT_DIR/evidence
 #   shell                        interactive shell
@@ -31,17 +32,20 @@ setup_cgroups() {
 }
 
 ensure_sandbox_image() {
-    if ! podman image exists "$SANDBOX_TAG"; then
-        log "building sandbox image (first run only; needs network access to pull the base image)"
-        podman build --isolation=oci --network=none -t "$SANDBOX_TAG" -f /app/sandbox/Containerfile /app/sandbox >&2
+    tag="${1:-$SANDBOX_TAG}"; containerfile="${2:-/app/sandbox/Containerfile}"
+    # the default image needs no network to build; the CVE image installs a few pinned packages
+    net="--network=none"; [ "$tag" = "$SANDBOX_TAG" ] || net="--network=host"
+    if ! podman image exists "$tag"; then
+        log "building sandbox image $tag (first run only; needs network access)"
+        podman build --isolation=oci $net -t "$tag" -f "$containerfile" /app/sandbox >&2
     fi
-    VULNREPAIR_SANDBOX_IMAGE="sha256:$(podman image inspect "$SANDBOX_TAG" --format '{{.Id}}')"
+    VULNREPAIR_SANDBOX_IMAGE="sha256:$(podman image inspect "$tag" --format '{{.Id}}')"
     export VULNREPAIR_SANDBOX_IMAGE
 }
 
 solve() {
     if [ "$#" -lt 1 ]; then
-        log "usage: solve <cwe79|cwe22|cwe89|cwe78> [vulnrepair repair options]"
+        log "usage: solve <case> [vulnrepair repair options]  (list the cases: vulnrepair fixture --help)"
         exit 2
     fi
     name="$1"; shift
@@ -83,6 +87,10 @@ case "$command" in
     evidence)
         setup_cgroups; ensure_sandbox_image
         exec python3 /app/scripts/collect_failure_evidence.py --out "$OUT_DIR/evidence" "$@"
+        ;;
+    experiment)
+        setup_cgroups; ensure_sandbox_image vulnrepair-sandbox-cve:local /app/sandbox/Containerfile.cve
+        exec python3 /app/scripts/run_experiment.py --out "$OUT_DIR/experiment" "$@"
         ;;
     test)
         setup_cgroups; ensure_sandbox_image

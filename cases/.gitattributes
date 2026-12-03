@@ -1,0 +1,2 @@
+# Case sources are stored with LF endings (upstream convention); keep them that way on checkout.
+* text=auto eol=lf

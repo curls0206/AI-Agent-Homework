@@ -27,6 +27,7 @@ WORKDIR /app
 COPY pyproject.toml LICENSE README.md ./
 COPY src ./src
 COPY sandbox ./sandbox
+COPY cases ./cases
 COPY tests ./tests
 COPY scripts ./scripts
 COPY container/entrypoint.sh /usr/local/bin/vulnrepair-entrypoint

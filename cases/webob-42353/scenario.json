@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "webob-cve-2024-42353-v3",
+    "cve_id": "CVE-2024-42353",
+    "cwe_id": "CWE-601",
+    "description": "WebOb before 1.8.8 is vulnerable to an open redirect (CVE-2024-42353). In _HTTPMove.__call__ (src/webob/exc.py line 533), the code calls: self.location = urlparse.urljoin(req.path_url, self.location). When self.location is '//attacker.com' (a protocol-relative URL), urljoin produces 'http://attacker.com' — borrowing the scheme from req.path_url but the host from the supplied value — silently redirecting the user to an attacker-controlled domain. The fix must prevent a protocol-relative location (starting with '//') from resolving to an external host. Normal absolute URLs (http://example.com) and relative paths (/new-page) must still work.",
+    "repo_path": "<filled at run time>",
+    "language": "python",
+    "affected_versions": "1.8.7",
+    "base_ref": "HEAD",
+    "references": [
+      "https://github.com/Pylons/webob/security/advisories/GHSA-mg3v-6m49-jhp3"
+    ]
+  },
+  "locations": [
+    {
+      "schema_version": "1.0",
+      "file_path": "src/webob/exc.py",
+      "function_name": "__call__",
+      "start_line": 525,
+      "end_line": 535,
+      "confidence": 0.98,
+      "rationale": "Line 533: self.location = urlparse.urljoin(req.path_url, self.location) — this is where a protocol-relative location '//attacker.com' gets resolved to 'http://attacker.com', enabling open redirect."
+    }
+  ],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python",
+          "-m",
+          "pytest",
+          "tests/test_regression_cve_42353.py",
+          "-q",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "timeout_seconds": 60
+      }
+    ],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "webob-open-redirect-poc",
+      "argv": [
+        "python",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 30
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 20,
+    "max_candidates": 80,
+    "max_validations": 60,
+    "max_model_calls": 160,
+    "max_cost_usd": 5.0,
+    "max_elapsed_seconds": 3600.0,
+    "batch_size": 5
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "pip-cve-2026-1703",
+    "cve_id": "CVE-2026-1703",
+    "cwe_id": "CWE-22",
+    "description": "pip before 26.0 contains a path traversal vulnerability when extracting wheel or zip archives. The is_within_directory() helper compares the installation directory against the target path using os.path.commonprefix(), which operates character-by-character rather than by path segments. A crafted archive entry whose resolved path shares the installation directory name as a character-level prefix—but resolves to a sibling directory outside it—passes the containment check and is extracted to an unintended location outside the installation target. The traversal is constrained to directory names that are a string prefix of the installation directory name.",
+    "repo_path": "<filled at run time>",
+    "language": "python",
+    "affected_versions": "25.3",
+    "base_ref": "HEAD",
+    "references": [
+      "https://github.com/pypa/pip/pull/13777",
+      "https://github.com/pypa/pip/commit/8e227a9be4faa9594e05d02ca05a413a2a4e7735",
+      "https://github.com/advisories/GHSA-6vgw-5pg2-w6jp"
+    ]
+  },
+  "locations": [
+    {
+      "schema_version": "1.0",
+      "file_path": "src/pip/_internal/utils/unpacking.py",
+      "function_name": "is_within_directory",
+      "start_line": 79,
+      "end_line": 87,
+      "confidence": 1.0,
+      "rationale": "The is_within_directory() function does not correctly verify that a target path is contained within the given directory, allowing path traversal during archive extraction."
+    }
+  ],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python",
+          "-m",
+          "pytest",
+          "/harness/test_regression_cve_2026_1703.py",
+          "-q",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "timeout_seconds": 60
+      }
+    ],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "pip-path-traversal-poc",
+      "argv": [
+        "python",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 30
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 8,
+    "max_candidates": 24,
+    "max_validations": 20,
+    "max_model_calls": 60,
+    "max_cost_usd": 10.0,
+    "max_elapsed_seconds": 3600.0,
+    "batch_size": 3
+  }
+}
