@@ -1,3 +1,4 @@
+# 測試命令列介面（cli.py）：dashboard、codex 模型設定、demo、嚴格載入情境，以及驗證失敗時的結束碼。
 from __future__ import annotations
 
 import io
@@ -14,7 +15,9 @@ from vulnrepair.demo import demo_scenario
 from vulnrepair.models import ModelPoolGenerator
 
 
+# 命令列行為測試
 class CliTests(unittest.TestCase):
+    # dashboard 指令會啟動唯讀的儀表板伺服器
     def test_dashboard_command_starts_read_only_server(self) -> None:
         with mock.patch("vulnrepair.dashboard.serve_dashboard") as serve:
             code = main(
@@ -37,6 +40,7 @@ class CliTests(unittest.TestCase):
             allow_remote=False,
         )
 
+    # codex 的各個設定檔會建出明確指定的模型客戶端
     def test_codex_profiles_build_explicit_model_clients(self) -> None:
         parser = build_parser()
         scenario = mock.Mock(candidates=())
@@ -72,6 +76,7 @@ class CliTests(unittest.TestCase):
         )
         self.assertTrue(all(client.reasoning_effort == "xhigh" for client in generator.clients))
 
+    # 模型池裡不能有重複的模型 ID
     def test_codex_pool_rejects_duplicate_model_ids(self) -> None:
         arguments = build_parser().parse_args(
             (
@@ -88,6 +93,7 @@ class CliTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unique"):
             _make_generator(arguments, mock.Mock(candidates=()))
 
+    # demo 會寫出可稽核的結果檔案
     def test_demo_writes_auditable_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "runs"
@@ -111,6 +117,7 @@ class CliTests(unittest.TestCase):
             self.assertTrue((run_dir / "chosen.diff").is_file())
             self.assertNotEqual("none", summary["chosen"])
 
+    # 情境檔用嚴格模式載入（多餘欄位會被拒絕），且沒有明確同意就不能使用本機執行器
     def test_strict_scenario_load_and_local_runner_guard(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, demo_scenario(Path(temporary)) as demo:
             budget = Budget(
@@ -137,6 +144,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(2, code)
             self.assertIn("--allow-unsafe-local-exec", stderr.getvalue())
 
+    # 沒有選出已驗證的修補時，repair 與 validate 要回傳非 0 的結束碼
     def test_repair_and_validate_return_nonzero_without_verified_choice(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             candidate = mock.Mock(candidate_id="candidate-1")

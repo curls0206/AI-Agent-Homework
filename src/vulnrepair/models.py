@@ -18,6 +18,7 @@ from .contracts import CodeLocation, FailureRecord, PatchCandidate, VulnTask
 from .snapshot import SnapshotMaterializer
 
 
+# 一次模型呼叫的回應：文字、模型名稱，以及 token、費用與延遲的統計
 @dataclass(frozen=True, slots=True)
 class ModelResponse:
     text: str
@@ -27,6 +28,7 @@ class ModelResponse:
     cost_usd: float = 0.0
     latency_seconds: float = 0.0
 
+    # 建立物件後立即檢查欄位值是否合法，不合法就丟出錯誤
     def __post_init__(self) -> None:
         if not self.model_id:
             raise ValueError("model_id must not be empty")
@@ -41,6 +43,7 @@ class ModelResponse:
             raise ValueError("cost and latency must be finite and non-negative")
 
 
+# 累計模型用量；協調器靠它判斷模型呼叫與費用預算是否用完
 @dataclass(slots=True)
 class ModelUsage:
     calls: int = 0
@@ -49,21 +52,25 @@ class ModelUsage:
     cost_usd: float = 0.0
     budget_violations: int = 0
 
+    # 在實際呼叫前先預扣呼叫次數，這樣即使平行呼叫也不會超過預算
     def reserve_calls(self, count: int) -> None:
         if count < 0:
             raise ValueError("reserved call count cannot be negative")
         self.calls += count
 
+    # 回應回來後再累計 token 與費用
     def add_response(self, response: ModelResponse) -> None:
         self.prompt_tokens += response.prompt_tokens
         self.completion_tokens += response.completion_tokens
         self.cost_usd += response.cost_usd
 
 
+# 模型客戶端介面：任何能「給 prompt 回傳文字」的後端都可以接上（本專案接 Ollama）
 @runtime_checkable
 class ModelClientProtocol(Protocol):
     model_id: str
 
+    # 模型客戶端介面：給 prompt，回傳 ModelResponse（子類別實作）
     async def complete(
         self,
         prompt: str,
@@ -74,15 +81,19 @@ class ModelClientProtocol(Protocol):
     ) -> ModelResponse: ...
 
 
+# 提供某個位置周圍的原始碼，作為 prompt 的內容
 @runtime_checkable
 class CodeContextProviderProtocol(Protocol):
+    # （介面）取得某位置的原始碼內容
     async def context(self, task: VulnTask, location: CodeLocation) -> str: ...
 
 
+# 測試用：直接從事先備好的對照表取得程式碼內容，不碰檔案系統
 @dataclass(frozen=True, slots=True)
 class MappingContextProvider:
     contexts: dict[tuple[str, int, int], str]
 
+    # 對照表版本：依（檔案, 起始行, 結束行）查表，查不到就丟 KeyError
     async def context(self, task: VulnTask, location: CodeLocation) -> str:
         del task
         key = (location.file_path, location.start_line, location.end_line)
@@ -92,6 +103,7 @@ class MappingContextProvider:
             raise KeyError(f"no source context registered for {key!r}") from exc
 
 
+# 正式用：從 Git 快照讀程式碼，而不是工作目錄，避免 LLM 看到未提交或被改過的檔案
 @dataclass(frozen=True, slots=True)
 class GitSnapshotContextProvider:
     """Read bounded source context from the task's immutable Git snapshot.
@@ -101,21 +113,26 @@ class GitSnapshotContextProvider:
     extracted byte before this provider reads the requested location.
     """
 
+    # 以下是讀取範圍的限制：前後各取幾行、單檔大小上限、最多回傳多少字元
     materializer: SnapshotMaterializer = field(default_factory=SnapshotMaterializer)
     surrounding_lines: int = 80
     max_file_bytes: int = 512 * 1024
     max_context_chars: int = 32_000
 
+    # 建立物件後立即檢查欄位值是否合法，不合法就丟出錯誤
     def __post_init__(self) -> None:
         if self.surrounding_lines < 0:
             raise ValueError("surrounding_lines cannot be negative")
         if self.max_file_bytes <= 0 or self.max_context_chars <= 0:
             raise ValueError("context limits must be positive")
 
+    # Git 快照版本：實際讀檔在執行緒中進行，不阻塞事件迴圈
     async def context(self, task: VulnTask, location: CodeLocation) -> str:
         return await asyncio.to_thread(self._read_context, task, location)
 
+    # 實際讀檔（同步，會被丟到執行緒裡執行，不阻塞事件迴圈）
     def _read_context(self, task: VulnTask, location: CodeLocation) -> str:
+        # 先檢查路徑安全（不可跳出專案目錄、不可碰 .git）
         relative = _safe_source_path(location.file_path)
         with self.materializer.materialize(Path(task.repo_path), task.base_ref) as snapshot:
             source_path = snapshot.root.joinpath(*relative.parts)
@@ -136,6 +153,7 @@ class GitSnapshotContextProvider:
                 )
             source = source_path.read_text(encoding="utf-8", errors="strict")
 
+        # 把原始碼轉成「行號: 內容」的格式，行號讓 LLM 能對照位置
         lines = source.splitlines()
         if location.start_line > len(lines):
             raise ValueError(
@@ -152,6 +170,8 @@ class GitSnapshotContextProvider:
         return rendered
 
 
+# 驗證 LLM／定位器給的檔案路徑：必須是相對的 POSIX 路徑，不能含 .. 或 .git。
+# 防止路徑被用來讀取專案以外的檔案。
 def _safe_source_path(value: str) -> PurePosixPath:
     if value.startswith(("/", "\\")) or "\\" in value:
         raise ValueError(f"localized source path must be relative POSIX form: {value!r}")
@@ -163,10 +183,14 @@ def _safe_source_path(value: str) -> PurePosixPath:
     return path
 
 
+# 候選產生器：同時呼叫多個模型（每個可取多個樣本），把回應轉成標準化的修補。
+# 單一模型失敗不會中斷其他模型。
 @dataclass(slots=True)
 class ModelPoolGenerator:
     """Call different model clients concurrently and return canonical patches."""
 
+    # temperature 0.7 讓每次取樣有變化；max_tokens 限制單次輸出長度；
+    # max_failure_context 只把最近 6 筆失敗紀錄放進 prompt，避免 prompt 越滾越長
     clients: tuple[ModelClientProtocol, ...]
     context_provider: CodeContextProviderProtocol
     samples_per_model: int = 1
@@ -176,6 +200,7 @@ class ModelPoolGenerator:
     usage: ModelUsage = field(default_factory=ModelUsage, init=False)
     last_errors: tuple[str, ...] = field(default=(), init=False)
 
+    # 建立物件後立即檢查欄位值是否合法，不合法就丟出錯誤
     def __post_init__(self) -> None:
         if not self.clients:
             raise ValueError("at least one model client is required")
@@ -187,6 +212,7 @@ class ModelPoolGenerator:
         if any(not model_id for model_id in ids) or len(ids) != len(set(ids)):
             raise ValueError("model IDs must be non-empty and unique")
 
+    # 產生候選修補：先為每個位置組出 prompt，再平行呼叫所有模型，最後把回應轉成標準化的修補
     async def generate(
         self,
         task: VulnTask,
@@ -202,6 +228,7 @@ class ModelPoolGenerator:
             return ()
         # Each job carries (model_id, sample_index, location, prompt, source_context)
         # so the response handler can convert SEARCH/REPLACE → diff without extra I/O.
+        # 先把所有要呼叫的工作列出來（模型 × 樣本 × 位置），受 limit 限制
         jobs: list[tuple[str, int, CodeLocation, str, str]] = []
         for location in locations:
             if len(jobs) >= limit:
@@ -221,9 +248,11 @@ class ModelPoolGenerator:
         clients = {client.model_id: client for client in self.clients}
         if not jobs:
             return ()
+        # 把剩餘費用平均分給每個呼叫，每次呼叫都有自己的上限
         per_call_cost_limit = max_cost_usd / len(jobs)
         self.usage.reserve_calls(len(jobs))
 
+        # 執行單一模型呼叫；失敗時回傳例外物件而不是丟出，讓 gather 不會因為一個失敗就全部取消
         async def invoke(
             job: tuple[str, int, CodeLocation, str, str],
         ) -> tuple[tuple[str, int, CodeLocation, str], ModelResponse | Exception]:
@@ -239,9 +268,11 @@ class ModelPoolGenerator:
             except Exception as exc:  # A failed provider must not cancel the pool.
                 return (model_id, sample, location, source), exc
 
+        # 平行呼叫所有模型
         responses = await asyncio.gather(*(invoke(job) for job in jobs))
         candidates: dict[str, PatchCandidate] = {}
         provider_errors: list[str] = []
+        # 除錯開關：設環境變數 VULNREPAIR_DEBUG_RESPONSE 後，會把模型回應印到 stderr（預設關閉）
         import sys as _sys, os as _os
         _debug = _os.environ.get("VULNREPAIR_DEBUG_RESPONSE")
         for (model_id, sample, location, source), response in responses:
@@ -256,6 +287,7 @@ class ModelPoolGenerator:
                     _sys.stderr.flush()
                 continue
             self.usage.add_response(response)
+            # 單次呼叫超過分配的費用上限：記為預算違規並丟棄這個回應
             if response.cost_usd > per_call_cost_limit + 1e-12:
                 self.usage.budget_violations += 1
                 continue
@@ -264,6 +296,7 @@ class ModelPoolGenerator:
                 _sys.stderr.write(f"[DEBUG] response preview: {response.text[:500]!r}\n")
                 _sys.stderr.flush()
             try:
+                # 把模型回應轉成 diff；格式不合就略過這個樣本，不算錯誤
                 diff = _response_to_diff(response.text, location.file_path, source)
                 candidate = PatchCandidate(
                     task_id=task.task_id,
@@ -280,11 +313,15 @@ class ModelPoolGenerator:
                     _sys.stderr.write("\n[DEBUG] ---END---\n")
                     _sys.stderr.flush()
                 continue
+            # 不同樣本若產生完全相同的修補，因 ID 相同只保留一份
             candidates.setdefault(candidate.candidate_id, candidate)
+        # 把這一輪的提供者錯誤記下來，協調器會寫進 trace
         self.last_errors = tuple(provider_errors)
         return tuple(candidates[key] for key in sorted(candidates))
 
 
+# 從已解析的行號表取出漏洞行（前後多取 pad 行）的原文。
+# 內容來自真實快照，不是 LLM 的記憶。
 def _extract_vulnerable_lines(
     source_context: str,
     start_line: int,
@@ -309,6 +346,8 @@ def _extract_vulnerable_lines(
     return "\n".join(lines)
 
 
+# 組出給 LLM 的 prompt。關鍵設計：SEARCH 區塊預先填好真實的漏洞行，
+# 只讓模型寫 REPLACE，避免模型憑印象亂寫原始碼導致補丁套不上。
 def build_patch_prompt(
     task: VulnTask,
     location: CodeLocation,
@@ -322,6 +361,7 @@ def build_patch_prompt(
     its training memory instead of copying it verbatim from the source.
     The LLM still decides *how* to fix the code (the REPLACE block).
     """
+    # 把先前被拒絕的修補整理成清單，prompt 裡要求模型不要重複
     failure_lines: list[str] = []
     for record in failures:
         line = f"- {record.candidate_id[:12]}: {record.overall.value}: {record.reason}"
@@ -329,6 +369,7 @@ def build_patch_prompt(
             line += f"\n  PoC stdout: {record.poc_detail}"
         failure_lines.append(line)
     failure_text = "\n".join(failure_lines) or "- none"
+    # 以下組合 prompt 的各個部分：CVE 前綴、預填的 SEARCH 區塊、格式說明、規則與原始碼
     cve_prefix = f"CVE: {task.cve_id}  " if task.cve_id else ""
 
     # Pre-fill the SEARCH block with the actual source lines so the LLM cannot
@@ -400,6 +441,7 @@ def build_patch_prompt(
     )
 
 
+# 把模型回應轉成 unified diff：優先解析 SEARCH/REPLACE，否則退而求其次找回應裡的 diff
 def _response_to_diff(response_text: str, file_path: str, source_context: str) -> str:
     """Convert a model response to a valid unified diff.
 
@@ -426,6 +468,7 @@ def _response_to_diff(response_text: str, file_path: str, source_context: str) -
     return _extract_unified_diff_permissive(response_text)
 
 
+# 寬鬆版 diff 擷取：允許前後有說明文字或 Markdown 圍欄
 def _extract_unified_diff_permissive(text: str) -> str:
     """Extract a unified diff from a response that may have prose before or after.
 
@@ -435,6 +478,10 @@ def _extract_unified_diff_permissive(text: str) -> str:
     """
     if not isinstance(text, str):
         raise TypeError("model response must be text")
+    # A bare diff (the block-edit and replacement tools build one themselves) must keep its
+    # trailing blank context lines (" "): strip() would eat them and break the hunk counts.
+    if text.startswith("diff --git ") and "\n@@ " in text:
+        return text.rstrip("\n")
     cleaned = text.strip()
 
     # Strip a single Markdown code fence that wraps the whole response.
@@ -455,6 +502,7 @@ def _extract_unified_diff_permissive(text: str) -> str:
     return cleaned
 
 
+# 嚴格版：整個回應只能是一份 diff
 def extract_unified_diff(text: str) -> str:
     if not isinstance(text, str):
         raise TypeError("model response must be text")
@@ -476,6 +524,7 @@ def extract_unified_diff(text: str) -> str:
 # SEARCH/REPLACE → unified diff conversion
 # ---------------------------------------------------------------------------
 
+# 比對 SEARCH/REPLACE 區塊的正規表示式（容許 6–9 個分隔符號，因為模型常打錯數量）
 _SR_RE = re.compile(
     r"SEARCH_FILE:\s*(\S[^\n]*?)\s*\n"
     r"<{6,9}\s*SEARCH\s*\n"
@@ -487,6 +536,7 @@ _SR_RE = re.compile(
 )
 
 
+# 解析出 (檔案, 要搜尋的原文, 替換文字)；格式不對回傳 None
 def extract_search_replace(text: str) -> tuple[str, str, str] | None:
     """Parse a SEARCH/REPLACE block from model output.
 
@@ -506,6 +556,7 @@ def extract_search_replace(text: str) -> tuple[str, str, str] | None:
     return file_path, search, replace
 
 
+# 把「  62: 程式碼」格式的內容轉回 {行號: 程式碼}
 def _parse_source_lines(source_context: str) -> dict[int, str]:
     """Parse the ``'  62: code line'`` formatted context into ``{62: 'code line'}``."""
     lines: dict[int, str] = {}
@@ -516,6 +567,7 @@ def _parse_source_lines(source_context: str) -> dict[int, str]:
     return lines
 
 
+# 在原始碼裡找到 search 的位置：先精確比對，再容忍行尾空白差異
 def _find_in_source(search_lines: list[str], source_dict: dict[int, str]) -> int | None:
     """Return the first line number where *search_lines* appears in *source_dict*.
 
@@ -541,6 +593,7 @@ def _find_in_source(search_lines: list[str], source_dict: dict[int, str]) -> int
     return None
 
 
+# 把 SEARCH/REPLACE 轉成 unified diff。context 行取自真實原始碼，所以 diff 一定套得上。
 def search_replace_to_diff(
     file_path: str,
     search: str,
@@ -566,6 +619,7 @@ def search_replace_to_diff(
     source_dict = dict(source_lines)
     end_line = start_line + len(search_split) - 1
 
+    # 取修改處前後各 3 行當 context（與 git 預設一致）
     ctx_before: list[tuple[int, str]] = []
     for delta in range(3, 0, -1):
         ln = start_line - delta
@@ -578,10 +632,12 @@ def search_replace_to_diff(
         if ln in source_dict:
             ctx_after.append((ln, source_dict[ln]))
 
+    # 計算 hunk 標頭的起始行與行數
     old_start = ctx_before[0][0] if ctx_before else start_line
     old_count = len(ctx_before) + len(search_split) + len(ctx_after)
     new_count = len(ctx_before) + len(replace_split) + len(ctx_after)
 
+    # 依序輸出 context、被刪除行（-）、新增行（+）、後續 context
     hunk_lines: list[str] = []
     for _, content in ctx_before:
         hunk_lines.append(f" {content}")

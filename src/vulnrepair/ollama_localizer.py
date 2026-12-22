@@ -115,6 +115,7 @@ def _cwe_prescan(
     _skip_dirs = _SKIP_DIR_NAMES | {"test", "tests", "example", "examples", "docs", "doc", "fixtures"}
     findings: list[dict[str, str]] = []
 
+    # 遞迴走訪資料夾，逐行比對 CWE 規則；找到 10 筆就停止，且略過測試、範例與文件目錄（避免誘餌）
     def _walk(directory: Path) -> None:
         try:
             entries = sorted(directory.iterdir())
@@ -151,6 +152,8 @@ def _cwe_prescan(
     return findings
 
 
+# LLM 定位器：只憑 CVE 描述與原始碼（不給任何位置提示）就要找出漏洞所在。
+# 流程：挑出相關檔案 → 組成帶行號的上下文 → 問模型 → 解析並校正位置。
 @dataclass(slots=True)
 class OllamaLocalizer:
     """Locate vulnerabilities in a repository using an Ollama-hosted LLM.
@@ -164,11 +167,19 @@ class OllamaLocalizer:
     timeout_seconds: float = 300.0
     api_key: str = ""
 
+    # 建立物件後立即檢查欄位值是否合法，不合法就丟出錯誤
     def __post_init__(self) -> None:
         if not self.model_id:
             raise ValueError("model_id must not be empty")
         self.base_url = self.base_url.rstrip("/")
 
+    # 定位的主流程，每一步都在縮小範圍，讓有限的上下文放得下真正相關的程式碼：
+    #   1. 從描述找出可能的套件目錄，優先掃描。
+    #   2. 從描述找出函式名，只保留定義了這些函式的檔案。
+    #   3. 以大小上限組出帶行號的原始碼上下文。
+    #   4. 用 CWE 規則先掃一遍，把可疑行當作提示。
+    #   5. 問模型，解析回應。
+    #  failure_context（上一輪 PoC 輸出）有給時，會要求模型換一個位置。
     async def localize(
         self, task: VulnTask, *, failure_context: str | None = None
     ) -> LocalizationResult:
@@ -202,6 +213,7 @@ class OllamaLocalizer:
 
         return LocalizationResult(task_id=task.task_id, candidates=tuple(locations))
 
+    # 呼叫 Ollama：temperature 設 0 讓定位結果穩定可重現，num_predict 600 足夠輸出一個 JSON；format=json 強制合法 JSON
     def _call_api(self, prompt: str) -> str:
         import urllib.error
         import urllib.request
@@ -366,6 +378,7 @@ def _collect_source_files(
     seen: set[Path] = set()
     collected: list[Path] = []
 
+    # 遞迴走訪，收集符合副檔名的原始碼檔案；略過符號連結（避免跑到專案外）、隱藏資料夾與黑名單資料夾
     def _walk(directory: Path) -> None:
         try:
             entries = sorted(directory.iterdir())
@@ -424,6 +437,7 @@ def _collect_source_files(
     return collected
 
 
+# 把檔案合併成「=== 路徑 ===」加上帶行號內容的長字串；單檔與總量各有上限，超過總量就停止加入
 def _build_source_context(files: list[Path], repo: Path) -> str:
     parts: list[str] = []
     total_bytes = 0
@@ -460,6 +474,8 @@ def _build_source_context(files: list[Path], repo: Path) -> str:
 # ── Prompt construction ───────────────────────────────────────────────────────
 
 
+# 組出定位提示。內容依序是：（有的話）上一次失敗的回饋 → CVE 描述 → CWE 預掃結果 → 分析步驟 → 原始碼 → 要求的 JSON 輸出格式。
+# 注意：提示裡只有 CVE 公開描述，沒有任何修補位置或做法。
 def _build_prompt(
     task: VulnTask,
     source_context: str,

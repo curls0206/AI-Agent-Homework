@@ -1,0 +1,27 @@
+[agent] building sandbox image vulnrepair-sandbox:local (first run only; needs network access)
+STEP 1/6: FROM python:3.11-alpine@sha256:25976e9d34a0fab1f278cae931f34c8303d97bf0c0d7f85b6b4dcf641d7702a4
+Resolved "python" as an alias (/etc/containers/registries.conf.d/000-shortnames.conf)
+Trying to pull docker.io/library/python@sha256:25976e9d34a0fab1f278cae931f34c8303d97bf0c0d7f85b6b4dcf641d7702a4...
+Getting image source signatures
+Copying blob sha256:bf3c3ac26c20a37a9010e6c0fb5c20c4c90fea57f5e811c0c4b4873cad057967
+Copying blob sha256:ac8c8d4d77faca1ccac7d172dc52cb631ebc343f3850c1d48b3552658f96237c
+Copying blob sha256:70bd0f4592526e41253f04744c80bcf7ed52d02ee6e02cb449ece8fe9737659a
+Copying blob sha256:55afa1ecc21d2bb5e5045f32dafee56272ffd89860bac26f6c32123439af26a4
+Copying config sha256:b9943e88789b88be04853f35dff4a2070a900881a3fef98e9a637fd419ea2a59
+Writing manifest to image destination
+STEP 2/6: LABEL org.opencontainers.image.title="vulnrepair isolation test fixture"
+--> 3fd11c7dae0f
+STEP 3/6: LABEL org.opencontainers.image.description="Pinned, minimal sandbox image: build, regression and PoC commands run inside it"
+--> fa85fa89b81e
+STEP 4/6: RUN addgroup -g 10001 runner     && adduser -D -H -u 10001 -G runner runner
+--> 538e0471e1aa
+STEP 5/6: WORKDIR /workspace
+--> eddfe245c155
+STEP 6/6: USER 10001:10001
+COMMIT vulnrepair-sandbox:local
+--> 6d60de501b40
+Successfully tagged localhost/vulnrepair-sandbox:local
+6d60de501b400a218f2ee0dab6b686aa0e2e517a4b4c358a735883adfb4e038c
+failure1_llm_unreachable: exit=1 chosen=none
+failure2_image_missing: exit=1 chosen=none
+failure3_timeout: exit=1 chosen=none

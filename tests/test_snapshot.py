@@ -1,3 +1,4 @@
+# 測試快照產生器（snapshot.py）：從指定的 git commit 匯出乾淨的工作目錄，確認不受未提交檔案影響、拒絕危險的檔案型態，並檢查大小限制與內容完整性。
 from __future__ import annotations
 
 import io
@@ -19,8 +20,10 @@ from vulnrepair.snapshot import (
 GIT = shutil.which("git")
 
 
+# 快照匯出測試
 @unittest.skipUnless(GIT, "git is required")
 class SnapshotMaterializerTests(unittest.TestCase):
+    # 建立暫存的 git repo
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -34,6 +37,7 @@ class SnapshotMaterializerTests(unittest.TestCase):
         self.git("add", "app.py")
         self.git("commit", "-qm", "initial")
 
+    # 工作區根目錄若是目錄連結（Windows junction 或符號連結），要先換成真實路徑再算目的地，避免跳出檢查被繞過
     def test_workspace_root_alias_is_canonicalized_before_escape_check(self) -> None:
         actual = self.root / "actual-workspace"
         alias = self.root / "workspace-alias"
@@ -58,6 +62,7 @@ class SnapshotMaterializerTests(unittest.TestCase):
 
         self.assertEqual(actual.resolve() / "nested" / "app.py", destination)
 
+    # 輔助：在測試 repo 內執行 git 指令
     def git(self, *arguments: str, input_bytes: bytes | None = None) -> str:
         completed = subprocess.run(
             (GIT, "-C", str(self.repo), *arguments),
@@ -69,6 +74,7 @@ class SnapshotMaterializerTests(unittest.TestCase):
         )
         return completed.stdout.decode("utf-8", errors="strict").strip()
 
+    # 只匯出指定 commit 的內容，未提交與未追蹤的檔案不會跑進來，用完會清掉暫存
     def test_exact_commit_ignores_dirty_and_untracked_files_and_cleans_up(self) -> None:
         commit = self.git("rev-parse", "HEAD")
         tree = self.git("rev-parse", "HEAD^{tree}")
@@ -91,6 +97,7 @@ class SnapshotMaterializerTests(unittest.TestCase):
         self.assertFalse(snapshot_root.parent.exists())
         self.assertEqual((self.repo / "app.py").read_text(encoding="utf-8"), "print('dirty')\n")
 
+    # 不合法的版本名稱要拒絕，並且清掉暫存目錄
     def test_invalid_revision_is_rejected_and_temp_root_is_cleaned(self) -> None:
         parent = self.root / "snapshots"
         materializer = SnapshotMaterializer(workdir_parent=parent)
@@ -103,6 +110,7 @@ class SnapshotMaterializerTests(unittest.TestCase):
                 pass
         self.assertEqual(raised.exception.reason_code, "invalid_revision")
 
+    # 單一檔案與總大小超過上限就拒絕
     def test_file_and_total_size_limits_are_enforced(self) -> None:
         materializer = SnapshotMaterializer(
             limits=SnapshotLimits(max_file_bytes=4, max_extracted_bytes=8)
@@ -112,6 +120,7 @@ class SnapshotMaterializerTests(unittest.TestCase):
                 pass
         self.assertEqual(raised.exception.reason_code, "file_too_large")
 
+    # commit 裡有符號連結要拒絕，而且不能在主機上真的建立出連結
     def test_symlink_tree_entry_is_rejected_without_creating_host_symlink(self) -> None:
         blob = self.git("hash-object", "-w", "--stdin", input_bytes=b"outside")
         self.git("update-index", "--add", "--cacheinfo", f"120000,{blob},link")
@@ -121,6 +130,7 @@ class SnapshotMaterializerTests(unittest.TestCase):
                 pass
         self.assertEqual(raised.exception.reason_code, "symlink_entry")
 
+    # commit 裡有子模組要拒絕
     def test_submodule_tree_entry_is_rejected(self) -> None:
         commit = self.git("rev-parse", "HEAD")
         self.git("update-index", "--add", "--cacheinfo", f"160000,{commit},vendor")
@@ -130,6 +140,7 @@ class SnapshotMaterializerTests(unittest.TestCase):
                 pass
         self.assertEqual(raised.exception.reason_code, "submodule_entry")
 
+    # 用 .gitattributes 的 export-ignore 等設定，不能藏掉已提交的檔案
     def test_export_attributes_cannot_hide_committed_files(self) -> None:
         (self.repo / ".gitattributes").write_text("secret.txt export-ignore\n", encoding="utf-8")
         (self.repo / "secret.txt").write_text("committed secret\n", encoding="utf-8")
@@ -140,10 +151,13 @@ class SnapshotMaterializerTests(unittest.TestCase):
                 pass
         self.assertEqual(raised.exception.reason_code, "tree_archive_mismatch")
 
+    # 匯出的內容必須和 git 的原始內容完全一致，不能只比大小
     def test_archive_content_must_match_git_blob_not_only_size(self) -> None:
         test_case = self
 
+        # 會偷偷竄改匯出內容的假快照器，用來驗證內容比對有作用
         class TamperingMaterializer(SnapshotMaterializer):
+            # 在執行 git 後，竄改匯出的檔案內容
             def _run_git(
                 self, git: str, repo: Path, arguments: tuple[str, ...], *, output_limit: int
             ) -> bytes:
@@ -172,6 +186,7 @@ class SnapshotMaterializerTests(unittest.TestCase):
                 pass
         self.assertEqual(raised.exception.reason_code, "tree_archive_mismatch")
 
+    # git 的 replace 參照不能把指定的 commit 偷換成別的內容
     def test_git_replace_refs_cannot_substitute_requested_commit(self) -> None:
         original = self.git("rev-parse", "HEAD")
         (self.repo / "app.py").write_text("print('replacement')\n", encoding="utf-8")

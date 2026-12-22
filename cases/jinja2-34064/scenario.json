@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "jinja2-cve-2024-34064-real",
+    "cve_id": "CVE-2024-34064",
+    "cwe_id": "CWE-79",
+    "description": "Jinja2 versions before 3.1.4 are vulnerable to Cross-Site Scripting (CVE-2024-34064) via the xmlattr filter. The filter is responsible for rendering a dictionary as HTML attributes; it validates attribute key names to prevent injection, but the validation logic is incomplete — certain characters that are illegal in HTML attribute names are not rejected. An attacker who controls attribute key values can inject malformed attributes or escape the enclosing HTML tag context, resulting in XSS.",
+    "repo_path": "<filled at run time>",
+    "language": "python",
+    "affected_versions": "3.1.3",
+    "base_ref": "HEAD",
+    "references": [
+      "https://github.com/pallets/jinja/security/advisories/GHSA-h75v-3vvj-5mfj",
+      "https://github.com/pallets/jinja/commit/d655030cc14b4c0fa56febedf3ad152e69d7d625"
+    ]
+  },
+  "locations": [],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python",
+          "-m",
+          "pytest",
+          "tests/test_regression_cve.py",
+          "-q",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "timeout_seconds": 60
+      }
+    ],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "jinja2-xmlattr-poc",
+      "argv": [
+        "python",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 30
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 5,
+    "max_candidates": 15,
+    "max_validations": 12,
+    "max_model_calls": 30,
+    "max_cost_usd": 2.0,
+    "max_elapsed_seconds": 900.0,
+    "batch_size": 3
+  }
+}

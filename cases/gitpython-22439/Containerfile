@@ -1,0 +1,13 @@
+# GitPython drives the git binary; the PoC uses the ext:: transport.
+FROM python:3.11-alpine@sha256:25976e9d34a0fab1f278cae931f34c8303d97bf0c0d7f85b6b4dcf641d7702a4
+
+RUN apk add --no-cache git \
+    && git config --system user.email test@example.com \
+    && git config --system user.name "CVE Test" \
+    && git config --system protocol.ext.allow always \
+    && pip install --no-cache-dir gitdb==4.0.11 smmap==5.0.1 pytest==8.3.5 \
+    && addgroup -g 10001 runner \
+    && adduser -D -H -u 10001 -G runner runner
+
+WORKDIR /workspace
+USER 10001:10001

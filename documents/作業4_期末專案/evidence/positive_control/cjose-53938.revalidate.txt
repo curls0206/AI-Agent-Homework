@@ -1,0 +1,2 @@
+baseline usable=True: baseline vulnerability evidence established
+pc/cjose-53938.result.json: verified_fix (candidate.baseline=pass, candidate.harness.initial=pass, candidate.snapshot.build=pass, candidate.patch.build=pass, candidate.build.0=pass, candidate.build.1=pass, candidate.test.0=pass, candidate.snapshot.security=pass, candidate.patch.security=pass, candidate.harness.security=pass, candidate.poc=pass, candidate.scanner=skipped)

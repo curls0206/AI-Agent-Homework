@@ -1,0 +1,29 @@
+diff --git a/h11/_events.py b/h11/_events.py
+index 075bf8a..f517a73 100644
+--- a/h11/_events.py
++++ b/h11/_events.py
+@@ -10,7 +10,7 @@ from abc import ABC
+ from dataclasses import dataclass, field
+ from typing import Any, cast, Dict, List, Tuple, Union
+ 
+-from ._abnf import method, request_target
++from ._abnf import method, reason_phrase, request_target
+ from ._headers import Headers, normalize_and_validate
+ from ._util import bytesify, LocalProtocolError, validate
+ 
+@@ -27,6 +27,7 @@ __all__ = [
+ 
+ method_re = re.compile(method.encode("ascii"))
+ request_target_re = re.compile(request_target.encode("ascii"))
++reason_phrase_re = re.compile(reason_phrase.encode("ascii"))
+ 
+ 
+ class Event(ABC):
+@@ -152,6 +153,7 @@ class _ResponseBase(Event):
+             )
+         if not _parsed:
+             object.__setattr__(self, "reason", bytesify(reason))
++            validate(reason_phrase_re, self.reason, "Illegal reason phrase characters")
+             object.__setattr__(self, "http_version", bytesify(http_version))
+             if not isinstance(status_code, int):
+                 raise LocalProtocolError("status code must be integer")

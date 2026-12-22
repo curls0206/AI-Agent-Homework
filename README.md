@@ -134,7 +134,7 @@ podman run --rm --privileged --network=host -v vulnrepair-store:/var/lib/contain
 ```
 
 涵蓋單元測試與巢狀 Podman 的隔離測試（非 root、唯讀根目錄、無網路、cgroup 資源限制、輸出上限、
-timeout 後容器清除、完整 Oracle 流程），預期 `Ran 186 tests ... OK (skipped=2)`。
+timeout 後容器清除、完整 Oracle 流程），預期 `Ran 188 tests ... OK (skipped=2)`。
 
 ### 3.5 重現三個失敗情境
 
@@ -147,40 +147,64 @@ podman run --rm --privileged --network=host `
 三個情境：LLM server 連不上、容器映像不存在（`infra_error`）、驗證指令逾時（容器被清除）。每個情境的
 追蹤與 `repair-result.json` 寫入 `out/evidence/`；對應的自動化測試是 `tests/test_failure_cases.py`。
 
-### 3.6 作業3：單行替換 vs 區塊編輯（Before／After 實驗）
+### 3.6 真實 CVE 案例：檢查與評估
+
+`cases/` 底下是 15 個真實 CVE（13 個 Python、2 個 C），每個目錄含受影響版本的原始碼、PoC、回歸測試與 `scenario.json`。
+
+| 案例 | CVE | CWE | 位置提示 | 案例 | CVE | CWE | 位置提示 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `aiohttp-23334` | CVE-2024-23334 | 22 | 無 | `jinja2-22195` | CVE-2024-22195 | 79 | 無 |
+| `aiohttp-69224` | CVE-2025-69224 | 444 | 有 | `jinja2-34064` | CVE-2024-34064 | 79 | 無 |
+| `cjose-53938`（C） | CVE-2026-53938 | 122 | 有 | `libyang-44673`（C） | CVE-2026-44673 | 190 | 有 |
+| `deepdiff-58367` | CVE-2025-58367 | 915 | 有 | `multipart-53981` | CVE-2024-53981 | 770 | 有 |
+| `gitpython-22439` | CVE-2022-24439 | 78 | 無 | `pip-1703` | CVE-2026-1703 | 22 | 有 |
+| `h11-43859` | CVE-2025-43859 | 113 | 無 | `setuptools-47273` | CVE-2025-47273 | 22 | 無 |
+| `idna-3651` | CVE-2024-3651 | 407 | 有 | `urllib3-37891` | CVE-2024-37891 | 522 | 有 |
+| `webob-42353` | CVE-2024-42353 | 601 | 有 | | | | |
+
+「位置提示：無」的案例由 Agent 自己閱讀原始碼定位。
+
+**先檢查案例本身（不需要 LLM，約數分鐘）：**
 
 ```powershell
-podman run --rm --privileged --network=host `
+podman run --rm --privileged --network=host -v vulnrepair-store:/var/lib/containers -v "${PWD}\out:/out" `
+  vulnrepair-agent check-cases --out /out/case_check.json
+```
+
+每個案例檢查兩件事：未修補版本的測試通過且 PoC 能重現漏洞；把目標檔案故意改壞時，驗證會失敗。預期最後一行是
+`15/15 cases usable`。部分案例有自己的 `cases/<名稱>/Containerfile`，第一次執行時會另外建置映像（需要網路）。
+
+**執行評估（需要 LLM，耗時很長）：**
+
+```powershell
+podman run -d --name vulnrepair-eval --privileged --network=host `
   -v vulnrepair-store:/var/lib/containers -v "${PWD}\out:/out" `
-  vulnrepair-agent experiment --trials 3 `
+  vulnrepair-agent experiment --trials 3 --ollama-timeout-seconds 900 `
     --ollama-host http://<Ollama位址>:11434 --ollama-model llama3.3:70b
 ```
 
-測試集是 `cases/` 底下 5 個真實 Python CVE（原始碼、PoC 與回歸測試取自各專案的受影響版本）：
+```powershell
+podman logs -f vulnrepair-eval
+```
 
-| 案例 | CVE | 弱點 | 要改的位置 |
-| --- | --- | --- | --- |
-| `urllib3-37891` | CVE-2024-37891 | CWE-522 | 類別常數（2 行） |
-| `deepdiff-58367` | CVE-2025-58367 | CWE-915 | `_get_nested_obj`（6 行） |
-| `pip-1703` | CVE-2026-1703 | CWE-22 | `is_within_directory`（9 行） |
-| `webob-42353` | CVE-2024-42353 | CWE-601 | `_HTTPMove.__call__`（11 行） |
-| `idna-3651` | CVE-2024-3651 | CWE-407 | `valid_contextj`（約 40 行迴圈） |
+15 案 × 2 版本 × 3 次 = 90 次執行。Before（`ollama-replacement`，單行替換）與 After（`ollama-block`，區塊編輯）
+使用同一個模型、預算與 Oracle，兩個版本交錯執行。結果寫入 `out/experiment/`：`results.jsonl`（每次一列）、
+`summary.md`、`runs/<版本>/<案例>-t<次>.trace.txt` 與完整結果 JSON。中斷後重跑同一指令會從未完成的部分繼續。
 
-每個案例的 `scenario.json` 只含 CVE 描述與「問題在哪裡」的位置說明（不含修法）。`experiment` 會另外建置
-`sandbox/Containerfile.cve`（同一個固定版本基底，加上案例回歸測試需要的 pytest、orderly-set、markupsafe；
-建置時需要網路，驗證時仍無網路）。原始碼檔一律保存為 LF 換行（見 `cases/.gitattributes`）。
-`--suite fixtures` 可改用 12 個內建合成範例；`--cases` 可只跑指定案例。
+只想快速試一個案例：
 
-每個案例跑 `--trials` 次，Before（`ollama-replacement`）與 After（`ollama-block`）使用同一個模型、
-同樣的上下文與預算（`--max-rounds`，預設 3）和同一個 Oracle，兩者唯一差別是生成器；兩個版本交錯執行，
-避免先後順序造成偏差。成功的唯一標準是「被選用的候選取得 Oracle 的 `verified_fix`」，例外或崩潰一律記為失敗
-並列出原因。結果寫入 `out/experiment/`：`results.jsonl`（每次執行一列）、`summary.md`（成功率、輪數、
-LLM 呼叫、Tool 成功率、延遲、失敗原因）、`runs/<before|after>/<案例>-t<次>.trace.txt`（每次的追蹤）。
-中斷後重跑同一指令會從尚未完成的執行繼續。本次繳交的結果與報告在 `documents/作業3_功能強化與實驗/`。
+```powershell
+podman run --rm --privileged --network=host -v vulnrepair-store:/var/lib/containers -v "${PWD}\out:/out" `
+  vulnrepair-agent experiment --cases pip-1703 --trials 1 --ollama-timeout-seconds 900 `
+    --ollama-host http://<Ollama位址>:11434 --ollama-model llama3.3:70b
+```
 
-`ollama-block` 的失敗不會被猜測掩蓋：行號超出範圍、第一行文字對不上、編輯重疊、沒有任何變更等都會回報原因碼
-（`anchor_mismatch`、`out_of_context`、`overlapping_edits`、`no_change` ...），出現在追蹤的 LLM 呼叫失敗列；
-能產生的修補一律照常經過 Critic 與容器 Oracle，不因為格式正確就視為成功。
+案例的測試改過之後，可以不呼叫 LLM、直接重驗先前存下的修補：
+`vulnrepair-agent revalidate <案例> <repair-result.json> ...`。
+
+`ollama-block` 的格式問題不會靠猜測掩蓋：行號超出範圍、第一行文字對不上、編輯重疊、沒有任何變更等都會回報原因碼
+（`anchor_mismatch`、`out_of_context`、`overlapping_edits`、`no_change` 等）。能產生的修補一律照常經過 Critic 與
+容器 Oracle。作業3（當時 5 個案例）的結果保存在 `documents/作業3_功能強化與實驗/`。
 
 ### 3.7 參數說明
 
@@ -213,6 +237,7 @@ podman run --rm --privileged --network=host -v vulnrepair-store:/var/lib/contain
 | `VULNREPAIR_SANDBOX_IMAGE` | 沙箱映像 ID（`sha256:...`），可取代 `--image`；入口腳本會自動設定，使用者不必手動設定 | 否 |
 | `VULNREPAIR_MODE` | 容器版 `solve`：`located`（預設）或 `zero` | 否 |
 | `VULNREPAIR_OUT` | 容器內結果輸出目錄（預設 `/out`） | 否 |
+| `VULNREPAIR_PODMAN_IMAGE` | 只供測試使用：Podman 整合測試要用的沙箱映像 ID；`test` 子命令會自動設定 | 否 |
 
 LLM 相關設定以 CLI 參數傳入：`--ollama-host`、`--ollama-model`、`--ollama-api-key`（API 金鑰不會寫入 trace 或結果檔）。
 
@@ -258,6 +283,8 @@ LLM 相關設定以 CLI 參數傳入：`--ollama-host`、`--ollama-model`、`--o
 | Git Bash 執行 `-v ...:/out` 出現奇怪路徑 | Git Bash 會改寫以 `/` 開頭的路徑；改用 PowerShell，或設定 `MSYS_NO_PATHCONV=1` |
 | `podman: command not found`（Windows） | 重新開啟終端機；Podman 預設位於 `%LOCALAPPDATA%\Programs\Podman`，需在 PATH 中 |
 | 容器被 OOM 終止（`container_resource_termination`） | WSL 虛擬機記憶體不足；`podman machine ssh free -m` 查看，必要時在 `%USERPROFILE%\.wslconfig` 設 `[wsl2] memory=8GB`，`wsl --shutdown` 後重啟 podman machine |
+| 單次 LLM 呼叫要好幾分鐘 | 共用的 Ollama 伺服器在不同模型間切換、重新載入；把 `--ollama-timeout-seconds` 調到 900，評估可中斷後續跑 |
+| build 階段回報 `invalid_command` | 工作目錄內出現符號連結或硬連結（libtool、CMake 常見），runner 會拒絕；在建置指令最後把連結換成一般檔案（見 `cases/cjose-53938/scenario.json`） |
 | 驗證結果為 `infra_error` | runner、harness、timeout 或容器啟動失敗；**不會**被視為修復成功，請檢查 `trace.jsonl` |
 | 容器內映像儲存區異常 | 沙箱容器隨 Agent 容器結束而消失；若 `vulnrepair-store` 磁碟區損壞，執行 `podman volume rm vulnrepair-store` 後重建，下次執行會自動重建沙箱映像 |
 
@@ -269,12 +296,12 @@ requirements.txt          相依性說明（執行期無第三方套件）與開
 Containerfile             Agent 映像（含巢狀 Podman）
 container/entrypoint.sh   Agent 容器入口：cgroup 委派、建置沙箱映像、demo／solve／test
 sandbox/Containerfile     驗證沙箱映像（build／regression／PoC 在其中執行）；Containerfile.cve 為真實 CVE 案例用的沙箱映像
-cases/                    作業3 測試集：5 個真實 CVE（repo、harness、scenario.json）
+cases/                    15 個真實 CVE（repo、harness、scenario.json，部分附 Containerfile）
 pyproject.toml            套件設定
 src/vulnrepair/           Agent 原始碼（orchestrator、localizer、generator、oracle、runners、trace_view、course_fixtures、block_edit ...）
-scripts/                  證據蒐集（`evidence`：失敗情境）與作業3 實驗（`experiment`：Before／After），都在 Agent 容器內執行
+scripts/                  失敗情境（`evidence`）、評估（`experiment`）、案例檢查（`check-cases`）、重驗（`revalidate`）
 tests/                    單元測試與 Podman 整合測試
-documents/                各次作業的證據檔與文件建置腳本（Word 報告另行繳交，不在此 repository）
+documents/                各次作業的證據檔與文件建置腳本（Word 檔另行繳交，不在此 repository）
 evidence/container/       容器內執行的證據（demo、solve、測試摘要）
 docs_src_ref/             原框架設計文件（架構、scenario 格式）
 ```

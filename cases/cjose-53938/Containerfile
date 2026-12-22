@@ -1,0 +1,13 @@
+# Toolchain to build cjose with AddressSanitizer.
+FROM docker.io/library/ubuntu:22.04@sha256:9040fa528ca1bf83869d9572c53fa2047335e980ac5606774b369d3363d97591
+
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        gcc make pkg-config libc6-dev libssl-dev libjansson-dev libtool python3 python3-pip \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --no-cache-dir pytest==8.3.4 \
+    && groupadd -g 10001 runner \
+    && useradd -M -u 10001 -g runner runner
+
+WORKDIR /workspace
+USER 10001:10001

@@ -30,15 +30,20 @@ from typing import Any
 
 from vulnrepair.cli import main
 from vulnrepair.course_fixtures import fixture_names, write_fixture
-from vulnrepair.cve_cases import cve_case_names, write_cve_case
+from vulnrepair.cve_cases import case_image, cve_case_names, write_cve_case
 from vulnrepair.store import JsonRunStore
 from vulnrepair.trace_view import render_react_trace
 
+# 兩組測試集：cve＝cases/ 底下的真實 CVE 案例（預設）；fixtures＝作業 3 的小型合成程式。每組是（案例名稱清單函式, 建立案例函式）
 SUITES = {"cve": (cve_case_names, write_cve_case), "fixtures": (fixture_names, write_fixture)}
+# 兩個比較的版本：Before＝單行取代工具（ollama-replacement），After＝區塊修改工具（ollama-block）
 VARIANTS = {"before": "ollama-replacement", "after": "ollama-block"}
+# 從 trace 的錯誤訊息中抓出「錯誤類型: 原因」的原因部分，用來統計格式失敗的原因
 _ERROR_RE = re.compile(r"\b(?:Block\w*Error|ValueError|ConnectionError|TimeoutError|\w+Error): ([\w ]+?)(?::|$| \|)")
 
 
+# 先送一個極短的請求把模型載入記憶體。共用的模型伺服器換模型可能要幾分鐘，
+# 不先暖機的話，第一筆實驗會被載入時間拖累而逾時
 def warm_up(host: str, model: str) -> None:
     body = json.dumps(
         {"model": model, "messages": [{"role": "user", "content": "hi"}], "stream": False,
@@ -51,6 +56,7 @@ def warm_up(host: str, model: str) -> None:
         response.read()
 
 
+# 從 trace 的 provider_errors 事件整理出每次「LLM 回應無法轉成 diff」的原因
 def format_reasons(trace: list[dict[str, Any]]) -> list[str]:
     """Reason of each failed LLM call (could not be turned into a diff), from the trace."""
 
@@ -64,6 +70,9 @@ def format_reasons(trace: list[dict[str, Any]]) -> list[str]:
     return reasons
 
 
+# 把一次執行的完整結果縮成實驗用的指標：
+# 是否成功（選定的候選必須有 verified_fix 判定）、輪數、模型呼叫數、驗證數、格式失敗次數與原因、
+# Oracle 拒絕的原因（第一個失敗的階段）、牆鐘時間。
 def summarize(result: dict[str, Any], wall_seconds: float) -> dict[str, Any]:
     cost = result["cost"]
     trace = result["trace"]
@@ -95,6 +104,8 @@ def summarize(result: dict[str, Any], wall_seconds: float) -> dict[str, Any]:
     }
 
 
+# 執行一次修補：在暫存目錄建立案例 → 呼叫 vulnrepair repair（用指定的版本與設定）→ 讀回結果並彙整。
+# 回傳（指標, 可讀的 trace 文字, 原始 repair-result.json）。
 def run_one(
     variant: str, case: str, image: str, llm: list[str], max_rounds: int, suite: str = "cve"
 ) -> tuple[dict[str, Any], str, str]:
@@ -102,7 +113,15 @@ def run_one(
 
     with tempfile.TemporaryDirectory() as tmp:
         scenario = SUITES[suite][1](case, Path(tmp))
-        harness = json.loads(scenario.read_text(encoding="utf-8"))["plan"]["harness"]["root"]
+        payload = json.loads(scenario.read_text(encoding="utf-8"))
+        harness = payload["plan"]["harness"]["root"]
+        if suite == "cve":
+            # 有自己 Containerfile 的案例用專屬映像檔，其餘用預設的
+            image = case_image(case, image)
+        # No location in the scenario: the Agent has to localize the flaw itself.
+        # scenario 沒有位置就代表「零提示」：改用 LLM 定位器讓 Agent 自己找；有位置則直接使用（定位輔助）
+        located = bool(payload.get("locations"))
+        localizer = [] if located else ["--localizer", "ollama"]
         runs = Path(tmp) / "runs"
         stdout = io.StringIO()
         started = time.monotonic()
@@ -110,16 +129,21 @@ def run_one(
             main(
                 ("repair", str(scenario), "--runner", "podman", "--image", image,
                  "--harness-dir", harness, "--output", str(runs),
-                 "--generator", VARIANTS[variant], "--max-rounds", str(max_rounds), *llm)
+                 "--generator", VARIANTS[variant], "--max-rounds", str(max_rounds), *localizer, *llm)
             )
         wall = time.monotonic() - started
         run_dir = Path(json.loads(stdout.getvalue())["artifact_dir"])
         raw = (run_dir / "repair-result.json").read_text(encoding="utf-8")
         rendered = render_react_trace(asyncio.run(JsonRunStore(run_dir.parent).load(run_dir)))
-        return summarize(json.loads(raw), wall), rendered, raw
+        summary = summarize(json.loads(raw), wall)
+        summary["localization"] = "given" if located else "agent"
+        return summary, rendered, raw
 
 
+# 把所有結果整理成 Markdown 表格：兩個版本的整體指標、每個案例的成功次數，以及失敗原因統計。
+# 出錯（crash）的執行不納入計算，另外列出。
 def table(rows: list[dict[str, Any]]) -> str:
+    # 計算某個版本的各項指標：成功率、平均輪數、平均 LLM 呼叫數、工具成功率（呼叫能產生可用 diff 的比例）與平均耗時
     def stats(variant: str) -> dict[str, Any]:
         mine = [row for row in rows if row["variant"] == variant and not row.get("error")]
         wins = [row for row in mine if row["verified"]]
@@ -175,6 +199,7 @@ def table(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+# 命令列進入點：依序跑所有（試驗 × 案例 × 版本）組合，每完成一筆就立刻寫進 results.jsonl
 def main_cli() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", default=os.environ.get("VULNREPAIR_SANDBOX_IMAGE"))
@@ -184,6 +209,10 @@ def main_cli() -> int:
     parser.add_argument("--ollama-timeout-seconds", default="300")
     parser.add_argument("--trials", type=int, default=3)
     parser.add_argument("--max-rounds", type=int, default=3)
+    # A shared model server can take minutes to reload the model; a short wall-clock budget
+    # would then count a slow server as a failed repair. Same limit for both variants.
+    # 單次執行的牆鐘上限（預設 5400 秒）；兩個版本相同。見上方說明
+    parser.add_argument("--max-elapsed-seconds", default="5400")
     parser.add_argument("--suite", choices=sorted(SUITES), default="cve",
                         help="cve: real CVE cases under cases/ (default); fixtures: synthetic apps")
     parser.add_argument("--cases", nargs="*")
@@ -193,20 +222,26 @@ def main_cli() -> int:
     cases = args.cases or list(SUITES[args.suite][0]())
     args.out.mkdir(parents=True, exist_ok=True)
     results = args.out / "results.jsonl"
+    # 續跑機制：已經記錄在 results.jsonl 的組合就跳過，所以中斷後重跑同一個指令即可接續
     rows = [json.loads(line) for line in results.read_text(encoding="utf-8").splitlines()] if results.exists() else []
     done = {(r["variant"], r["case"], r["trial"]) for r in rows}
+    # 傳給 repair 的模型連線參數
     llm = ["--ollama-host", args.ollama_host, "--ollama-model", args.ollama_model,
-           "--ollama-timeout-seconds", args.ollama_timeout_seconds]
+           "--ollama-timeout-seconds", args.ollama_timeout_seconds,
+           "--max-elapsed-seconds", args.max_elapsed_seconds]
 
+    # 先暖機再開始
     print("warming up the model ...", flush=True)
     warm_up(args.ollama_host, args.ollama_model)
     for trial in range(1, args.trials + 1):
         for index, case in enumerate(cases):
+            # 每個案例輪流先跑 Before 或 After，避免固定的順序造成偏差（例如伺服器越跑越熱或越忙）
             order = ("before", "after") if (index + trial) % 2 == 0 else ("after", "before")
             for variant in order:
                 if (variant, case, trial) in done:
                     continue
                 label = f"{variant}/{case}-t{trial}"
+                # 一筆結果的基本欄位；出錯時只記錄錯誤、一律算失敗，不會被當成成功
                 row: dict[str, Any] = {"variant": variant, "case": case, "trial": trial}
                 try:
                     summary, trace_text, raw = run_one(variant, case, args.image, llm, args.max_rounds, args.suite)
@@ -223,6 +258,7 @@ def main_cli() -> int:
                 print(f"{label}: " + ("ERROR " + row["error"] if row.get("error") else
                       f"verified={row['verified']} rounds={row['rounds']} calls={row['model_calls']} "
                       f"format_failures={row['format_failures']} {row['wall_seconds']}s"), flush=True)
+    # 全部跑完後輸出彙總報告
     report = table(rows)
     (args.out / "summary.md").write_text(report + "\n", encoding="utf-8")
     print("\n" + report)

@@ -1,3 +1,4 @@
+# 測試 adapters.py 的簡單元件：靜態定位器／產生器、政策審查者、記憶體中的失敗記憶。
 from __future__ import annotations
 
 import unittest
@@ -22,6 +23,7 @@ index 1111111..2222222 100644
 """
 
 
+# 建立測試用的漏洞任務
 def task() -> VulnTask:
     return VulnTask(
         task_id="task-1",
@@ -34,6 +36,7 @@ def task() -> VulnTask:
     )
 
 
+# 建立測試用的程式碼位置
 def location() -> CodeLocation:
     return CodeLocation(
         file_path="app.py",
@@ -45,7 +48,9 @@ def location() -> CodeLocation:
     )
 
 
+# 各元件的行為測試
 class AdapterTests(unittest.IsolatedAsyncioTestCase):
+    # 靜態定位器與產生器每次回傳相同、可預期的結果
     async def test_static_components_are_stable(self) -> None:
         candidate = PatchCandidate(task_id="task-1", diff=VALID_DIFF, target_location=location())
         localized = await StaticLocalizer((location(),)).localize(task())
@@ -54,6 +59,7 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual((candidate,), generated)
 
+    # 審查者要擋掉想修改驗證資產（測試／PoC 檔）的修補
     async def test_policy_critic_rejects_validation_assets(self) -> None:
         unsafe = PatchCandidate(
             task_id="task-1",
@@ -63,6 +69,7 @@ class AdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(critique.verdict, CritiqueVerdict.REJECT)
         self.assertIn("validation_asset", critique.issues[0])
 
+    # 失敗記憶不會重複記錄同一個失敗的候選
     async def test_memory_deduplicates_failures(self) -> None:
         memory = InMemoryRepairMemory()
         candidate = PatchCandidate(task_id="task-1", diff=VALID_DIFF)

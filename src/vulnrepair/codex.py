@@ -24,7 +24,9 @@ from pathlib import Path
 from .models import ModelResponse
 from .runners import _terminate_process_tree
 
+# Codex 允許的推理強度
 _REASONING_EFFORTS = frozenset({"low", "medium", "high", "xhigh"})
+# 只把這些環境變數傳給 codex 子行程，其餘（可能含憑證的）一律不傳
 _SAFE_ENVIRONMENT_NAMES = (
     "APPDATA",
     "CODEX_HOME",
@@ -45,18 +47,22 @@ _SAFE_ENVIRONMENT_NAMES = (
 )
 
 
+# Codex 沒能產生可用的回應（啟動失敗、非零結束碼、輸出空白等）
 class CodexCliError(RuntimeError):
     """Codex could not produce a usable model response."""
 
 
+# 設定的「記帳費用」超過這次呼叫分到的預算
 class CodexBudgetExceeded(ValueError):
     """The configured accounting cost cannot fit in the call budget."""
 
 
+# Codex 執行超過設定的牆鐘時間
 class CodexTimeoutError(TimeoutError):
     """Codex exceeded its configured wall-clock timeout."""
 
 
+# 一次 codex 行程的完整請求（指令列、工作目錄、環境、輸出檔、逾時），全部事先展開，不經過 shell
 @dataclass(frozen=True, slots=True)
 class CodexInvocation:
     """Fully materialized, shell-free Codex process request."""
@@ -70,6 +76,7 @@ class CodexInvocation:
     termination_grace_seconds: float = 1.0
 
 
+# codex 行程的結果：結束碼與（可能被截斷的）stderr
 @dataclass(frozen=True, slots=True)
 class CodexProcessResult:
     returncode: int
@@ -77,13 +84,17 @@ class CodexProcessResult:
     stderr_truncated: bool = False
 
 
+# 執行器型別：可以注入假的實作，測試時就不必真的啟動 codex
 CodexRunner = Callable[[CodexInvocation, str], Awaitable[CodexProcessResult]]
 
 
+# 預設使用真正啟動行程的實作
 def _default_runner() -> CodexRunner:
     return _run_codex_process
 
 
+# 組出固定的 codex exec 指令列：唯讀沙箱、不保存對話、不讀使用者設定、
+# 只把最後一則訊息寫到指定檔案，提示詞從 stdin（-）讀入。
 def build_codex_argv(
     executable: str,
     *,
@@ -120,6 +131,8 @@ def build_codex_argv(
     )
 
 
+# 以 codex exec 實作模型客戶端介面。
+# temperature 與 max_tokens 只做合法性檢查（codex 沒有對應的穩定參數），不會傳過去。
 @dataclass(slots=True)
 class CodexCliClient:
     """A :class:`ModelClientProtocol` implementation backed by ``codex exec``.
@@ -128,6 +141,7 @@ class CodexCliClient:
     but are not forwarded because ``codex exec`` has no matching stable flags.
     """
 
+    # accounting_cost_usd：codex 不回報實際費用，所以由呼叫端指定每次呼叫要記多少錢，用來套用預算上限
     model_id: str = "gpt-5.5"
     reasoning_effort: str = "high"
     executable: str | None = None
@@ -138,6 +152,7 @@ class CodexCliClient:
     termination_grace_seconds: float = 1.0
     runner: CodexRunner = field(default_factory=_default_runner, repr=False)
 
+    # 建立物件後立即檢查欄位值是否合法，不合法就丟出錯誤
     def __post_init__(self) -> None:
         _validate_text(self.model_id, "model_id")
         if self.reasoning_effort not in _REASONING_EFFORTS:
@@ -157,6 +172,7 @@ class CodexCliClient:
         if self.executable is not None:
             _validate_text(self.executable, "executable")
 
+    # 呼叫 codex 並回傳模型回應：驗證參數 → 在空的暫存目錄執行（看不到任何專案檔案）→ 讀取最後一則訊息檔
     async def complete(
         self,
         prompt: str,
@@ -172,6 +188,7 @@ class CodexCliClient:
             raise ValueError("max_tokens must be a positive integer")
         if not math.isfinite(max_cost_usd) or max_cost_usd < 0:
             raise ValueError("max_cost_usd must be finite and non-negative")
+        # 記帳費用超過本次預算就不呼叫
         if self.accounting_cost_usd > max_cost_usd:
             raise CodexBudgetExceeded("Codex accounting cost exceeds the remaining per-call budget")
 
@@ -208,6 +225,8 @@ class CodexCliClient:
         )
 
 
+# 實際啟動 codex 行程。同時進行三件事：把提示詞寫進 stdin、讀 stderr、等待行程結束；
+# 整體受逾時限制，逾時、取消或出錯時都會終止整個行程樹。
 async def _run_codex_process(invocation: CodexInvocation, prompt: str) -> CodexProcessResult:
     """Default process seam; tests may inject a runner without starting Codex."""
 
@@ -267,6 +286,7 @@ async def _run_codex_process(invocation: CodexInvocation, prompt: str) -> CodexP
     )
 
 
+# 把提示詞寫進行程的 stdin 並關閉；對方提早關閉管道也不算錯
 async def _feed_stdin(writer: asyncio.StreamWriter, prompt: str) -> None:
     try:
         writer.write(prompt.encode("utf-8"))
@@ -281,6 +301,7 @@ async def _feed_stdin(writer: asyncio.StreamWriter, prompt: str) -> None:
             pass
 
 
+# 讀 stderr 但只保留前 limit 個位元組，超過就標記為已截斷
 async def _drain_stderr(stream: asyncio.StreamReader, limit: int) -> tuple[bytes, bool]:
     retained = bytearray()
     truncated = False
@@ -295,6 +316,7 @@ async def _drain_stderr(stream: asyncio.StreamReader, limit: int) -> tuple[bytes
             truncated = True
 
 
+# 收尾：終止行程樹並取消尚未完成的工作；清理期間被取消也要做完
 async def _finish_process_cleanup(
     process: asyncio.subprocess.Process,
     tasks: tuple[asyncio.Task[object], ...],
@@ -317,6 +339,7 @@ async def _finish_process_cleanup(
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+# 找出 codex 執行檔的絕對路徑（PATH 上找，或接受明確指定的絕對路徑）
 def _resolve_executable(configured: str | None) -> str:
     selected = configured or "codex"
     found = shutil.which(selected)
@@ -334,6 +357,7 @@ def _resolve_executable(configured: str | None) -> str:
     return str(Path(found).resolve())
 
 
+# 只放行安全的環境變數，並關閉顏色與終端特性
 def _codex_environment() -> dict[str, str]:
     environment = {
         name: value for name in _SAFE_ENVIRONMENT_NAMES if (value := os.environ.get(name))
@@ -344,6 +368,7 @@ def _codex_environment() -> dict[str, str]:
     return environment
 
 
+# 讀取 codex 寫出的回應檔：必須是一般檔案（不是連結）、不能是空的、不能超過大小上限、必須是 UTF-8
 def _read_last_message(path: Path, limit: int) -> str:
     try:
         metadata = path.lstat()
@@ -364,6 +389,7 @@ def _read_last_message(path: Path, limit: int) -> str:
     return value
 
 
+# 清理 stderr：去掉控制字元
 def _clean_stderr(value: bytes) -> str:
     decoded = value.decode("utf-8", errors="replace")
     return "".join(
@@ -371,6 +397,7 @@ def _clean_stderr(value: bytes) -> str:
     ).strip()
 
 
+# 檢查文字參數：必須是非空字串、不含 NUL；除非允許，否則不得含換行
 def _validate_text(value: object, name: str, *, allow_line_breaks: bool = False) -> None:
     if not isinstance(value, str) or not value or "\x00" in value:
         raise ValueError(f"{name} must be non-empty text without NUL bytes")

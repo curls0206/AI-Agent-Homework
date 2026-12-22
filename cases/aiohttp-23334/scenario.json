@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "aiohttp-cve-2024-23334",
+    "cve_id": "CVE-2024-23334",
+    "cwe_id": "CWE-22",
+    "description": "aiohttp is an asynchronous HTTP client/server framework for asyncio and Python. In versions prior to 3.9.3, aiohttp's static file serving is vulnerable to path traversal (CWE-22) when follow_symlinks is set to True. There is no validation to ensure that a resolved symlink remains within the root static directory. An attacker with the ability to place a symbolic link inside the static directory can read arbitrary files outside the intended directory.",
+    "repo_path": "<filled at run time>",
+    "language": "python",
+    "affected_versions": "3.9.2",
+    "base_ref": "HEAD",
+    "references": [
+      "https://github.com/aio-libs/aiohttp/security/advisories/GHSA-5h86-8mv2-5q98",
+      "https://github.com/aio-libs/aiohttp/commit/1c335944d6a8b1298baf179b7c0b3069f10c514b"
+    ]
+  },
+  "locations": [],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python",
+          "-m",
+          "pytest",
+          "tests/test_regression_cve.py",
+          "-q",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "timeout_seconds": 60
+      }
+    ],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "aiohttp-symlink-traversal-poc",
+      "argv": [
+        "python",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 30
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 10,
+    "max_candidates": 30,
+    "max_validations": 20,
+    "max_model_calls": 60,
+    "max_cost_usd": 10.0,
+    "max_elapsed_seconds": 3600.0,
+    "batch_size": 3
+  }
+}

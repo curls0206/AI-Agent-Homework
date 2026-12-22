@@ -15,6 +15,7 @@ import sys
 from collections.abc import Sequence
 from typing import Any, cast
 
+# Windows API 常數：Job Object 的設定類別、「關閉時殺掉全部成員」旗標、行程存取權限、等待結果，以及啟動失敗時的代碼與標記
 _JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 _JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000
 _PROCESS_TERMINATE = 0x0001
@@ -26,6 +27,8 @@ _SPAWN_ERROR_EXIT = 255
 _SPAWN_ERROR_MARKER = "VULNREPAIR_WINDOWS_WRAPPER_SPAWN_ERROR:"
 
 
+# 以下三個 ctypes 結構對應 Windows 的 JOBOBJECT_EXTENDED_LIMIT_INFORMATION，
+# 欄位順序與型別必須和作業系統定義完全一致
 class _IoCounters(ctypes.Structure):
     _fields_ = [
         ("ReadOperationCount", ctypes.c_uint64),
@@ -37,6 +40,7 @@ class _IoCounters(ctypes.Structure):
     ]
 
 
+# 結構二：基本限制資訊（含「關閉時殺掉全部成員」旗標）
 class _BasicLimitInformation(ctypes.Structure):
     _fields_ = [
         ("PerProcessUserTimeLimit", ctypes.c_int64),
@@ -51,6 +55,7 @@ class _BasicLimitInformation(ctypes.Structure):
     ]
 
 
+# 結構三：延伸限制資訊，內含上面兩個結構
 class _ExtendedLimitInformation(ctypes.Structure):
     _fields_ = [
         ("BasicLimitInformation", _BasicLimitInformation),
@@ -62,9 +67,12 @@ class _ExtendedLimitInformation(ctypes.Structure):
     ]
 
 
+# 擁有一個「關閉時殺掉全部成員」的 Windows Job Object。
+# 把指令的行程放進去，逾時時一關閉就能連同所有子孫行程一起終止，不會留下殘留行程。
 class WindowsJob:
     """Own a kill-on-close Windows Job Object handle."""
 
+    # 初始化：保存設定並檢查參數
     def __init__(self) -> None:
         if "WinDLL" not in ctypes.__dict__:
             raise OSError("Windows Job Objects are only available on Windows")
@@ -88,6 +96,7 @@ class WindowsJob:
             self.close()
             self._raise_last_error("SetInformationJobObject")
 
+    # 宣告 kernel32 各函式的參數與回傳型別（ctypes 需要，否則 64 位元下控制代碼會被截斷）
     def _configure_functions(self) -> None:
         self._kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
         self._kernel32.CreateJobObjectW.restype = ctypes.c_void_p
@@ -107,6 +116,7 @@ class WindowsJob:
         self._kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
         self._kernel32.CloseHandle.restype = ctypes.c_int
 
+    # 把（仍卡在啟動閘門的）包裝行程放進 Job；之後它產生的所有行程都自動屬於這個 Job
     def assign_pid(self, pid: int) -> None:
         """Assign a still-blocked wrapper process to this job."""
 
@@ -130,6 +140,7 @@ class WindowsJob:
             self._kernel32.CloseHandle(process_handle)
             raise
 
+    # 不等管道、直接查詢包裝行程是否已結束（WaitForSingleObject 逾時 0）
     def process_exited(self) -> bool:
         """Poll the wrapper's process handle without waiting on inherited pipes."""
 
@@ -143,6 +154,7 @@ class WindowsJob:
         self._raise_last_error("WaitForSingleObject")
         return False
 
+    # 關閉 Job 控制代碼；因為設了 kill-on-close，所有尚在執行的成員會被終止
     def close(self) -> None:
         """Close the sole job handle, terminating all remaining members."""
 
@@ -153,6 +165,7 @@ class WindowsJob:
         if process_handle is not None:
             self._kernel32.CloseHandle(process_handle)
 
+    # 把 Windows 的最後錯誤碼轉成 OSError
     @staticmethod
     def _raise_last_error(operation: str) -> None:
         get_last_error = cast(Any, ctypes.__dict__["get_last_error"])
@@ -160,6 +173,8 @@ class WindowsJob:
         raise OSError(error_code, f"{operation} failed", None, error_code)
 
 
+# 啟動閘門：先等協調器寫入一個 \x00（代表已把自己放進 Job），才真正執行指令。
+# 這樣能避免指令在被管控之前就產生逃出 Job 的子行程。
 def launch_barrier(argv: Sequence[str]) -> int:
     """Wait for job assignment, then run one command without a shell."""
 

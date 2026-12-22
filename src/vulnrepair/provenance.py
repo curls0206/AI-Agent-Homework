@@ -12,10 +12,14 @@ from ._version import __version__
 from .contracts import SCHEMA_VERSION
 from .oracle import EVIDENCE_SCHEMA_VERSION
 
+# 來源資訊輸出的格式版本
 PROVENANCE_SCHEMA_VERSION = "1.0"
+# 完整的 git commit（40 個十六進位字元）
 _COMMIT_PATTERN = re.compile(r"[0-9a-fA-F]{40}")
 
 
+# 讀取隨套件發佈的相容性資料，並與程式內實際的版本號比對；
+# 只要框架版本或任一資料格式版本對不上（drift）就報錯，避免文件與程式脫節。
 def load_compatibility_metadata() -> dict[str, Any]:
     """Load and validate the compatibility contract shipped with the package."""
 
@@ -42,6 +46,7 @@ def load_compatibility_metadata() -> dict[str, Any]:
     return payload
 
 
+# 回傳機器可讀的來源資訊：框架版本、資料格式版本，以及這個套件是怎麼被安裝的
 def get_framework_provenance() -> dict[str, Any]:
     """Return version, schema, and safe PEP 610 installation provenance."""
 
@@ -54,6 +59,7 @@ def get_framework_provenance() -> dict[str, Any]:
     }
 
 
+# 讀取 pip 安裝時留下的 direct_url.json（PEP 610）；沒安裝成套件就回傳 None
 def _read_direct_url_json() -> str | None:
     try:
         distribution = metadata.distribution("vulnrepair")
@@ -62,6 +68,8 @@ def _read_direct_url_json() -> str | None:
     return distribution.read_text("direct_url.json")
 
 
+# 解讀安裝來源：index（從套件庫）、vcs（git commit）、local（本機目錄，是否可編輯）或 archive。
+# 資料不完整或格式不對一律回報 unavailable，不亂猜。
 def _installation_source(raw: str | None) -> dict[str, Any]:
     result: dict[str, Any] = {
         "kind": "index",
@@ -85,6 +93,7 @@ def _installation_source(raw: str | None) -> dict[str, Any]:
         result["kind"] = "unavailable"
         return result
 
+    # direct_url.json 規定這三種來源只能有一種
     source_keys = ("archive_info", "dir_info", "vcs_info")
     present_sources = [key for key in source_keys if key in value]
     if len(present_sources) != 1:
@@ -131,6 +140,7 @@ def _installation_source(raw: str | None) -> dict[str, Any]:
     return result
 
 
+# 確認 URL 長度合理、沒有空白或控制字元、而且有協定（scheme）
 def _valid_direct_url(value: object) -> bool:
     """Return whether a PEP 610 URL is a bounded absolute URL."""
 

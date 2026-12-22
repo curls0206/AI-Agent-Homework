@@ -18,14 +18,17 @@ from typing import Iterable
 from .contracts import CommandSpec, ValidationPlan
 
 
+# 受信任資產（PoC、掃描器）的完整性或綁定檢查失敗
 class HarnessError(ValueError):
     """A trusted harness failed an integrity or binding check."""
 
+    # 初始化：保存設定並檢查參數
     def __init__(self, reason_code: str, message: str) -> None:
         super().__init__(message)
         self.reason_code = reason_code
 
 
+# 指紋計算的上限（檔案數、總大小、單檔大小），避免被超大的資料夾拖垮
 @dataclass(frozen=True, slots=True)
 class HarnessLimits:
     """Bounds that keep harness fingerprinting deterministic and inexpensive."""
@@ -34,6 +37,7 @@ class HarnessLimits:
     max_total_bytes: int = 16 * 1024 * 1024
     max_file_bytes: int = 4 * 1024 * 1024
 
+    # 建立物件後立即檢查欄位值是否合法，不合法就丟出錯誤
     def __post_init__(self) -> None:
         if self.max_files <= 0 or self.max_total_bytes <= 0 or self.max_file_bytes <= 0:
             raise ValueError("harness limits must be positive")
@@ -41,6 +45,9 @@ class HarnessLimits:
             raise ValueError("max_file_bytes cannot exceed max_total_bytes")
 
 
+# 對受信任資產的整個資料夾算出一個 SHA-256 指紋。
+# 只接受一般檔案與資料夾；連結、裝置檔與讀取途中被改動的檔案一律拒絕。
+# 之後驗證時只要指紋不變，就能證明 PoC 沒被候選修補動過。
 def compute_harness_digest(
     root: str | Path,
     *,
@@ -52,6 +59,7 @@ def compute_harness_digest(
     devices, and files that change while being read are rejected.
     """
 
+    # 取得上限（沒指定就用預設）
     selected_limits = limits or HarnessLimits()
     supplied = Path(root)
     try:
@@ -64,6 +72,7 @@ def compute_harness_digest(
     if not stat.S_ISDIR(supplied_stat.st_mode) or not canonical.is_dir():
         raise HarnessError("harness_not_directory", "trusted harness root must be a directory")
 
+    # 掃描整個資料夾，逐一檢查每個項目的安全性
     entries: list[tuple[str, Path, os.stat_result]] = []
     try:
         for entry in canonical.rglob("*"):
@@ -94,11 +103,13 @@ def compute_harness_digest(
             "harness_scan_failed", f"trusted harness could not be scanned: {exc}"
         ) from exc
 
+    # 以路徑的位元組順序排序，讓同樣的內容在任何機器上算出同樣的指紋
     entries.sort(key=lambda item: item[0].encode("utf-8"))
     if len(entries) > selected_limits.max_files:
         raise HarnessError("harness_file_limit", "trusted harness contains too many files")
 
     digest = hashlib.sha256()
+    # 加上固定的版本前綴；每個檔案寫入「路徑長度、路徑、內容長度、內容」，避免不同檔案組合湊出相同的雜湊
     digest.update(b"vulnrepair-trusted-harness-v1\0")
     total_bytes = 0
     for relative_text, path, before in entries:
@@ -119,6 +130,9 @@ def compute_harness_digest(
     return digest.hexdigest()
 
 
+# 驗證驗證計畫確實綁定到受信任資產，並回傳實際算出的指紋。
+# 檢查：資產在專案目錄之外、指紋與計畫一致、沙箱掛載的目錄正確、
+# PoC 與掃描器指令真的是在執行資產裡的檔案。
 def verify_harness_binding(
     *,
     repo_path: str | Path,
@@ -133,6 +147,7 @@ def verify_harness_binding(
     test runner which executes host-absolute harness paths directly.
     """
 
+    # 只有 PoC 與掃描器這類「安全指令」才需要綁定
     commands = tuple(_security_commands(plan))
     if not commands:
         return None
@@ -149,12 +164,14 @@ def verify_harness_binding(
         ) from exc
     if not repo.is_dir():
         raise HarnessError("repository_not_directory", "repository path must be a directory")
+    # 資產目錄與專案目錄不能互相包含，否則候選修補可能改到資產
     if _paths_overlap(repo, root):
         raise HarnessError(
             "harness_repository_overlap",
             "trusted harness must be outside and disjoint from the target repository",
         )
 
+    # 重新計算指紋並與計畫中記錄的比對，內容被改過就拒絕
     observed = compute_harness_digest(root)
     if observed != trusted.digest_sha256:
         raise HarnessError(
@@ -188,6 +205,7 @@ def verify_harness_binding(
     return observed
 
 
+# 列出計畫中的安全指令（PoC、掃描器）
 def _security_commands(plan: ValidationPlan) -> Iterable[CommandSpec]:
     if plan.poc_command is not None:
         yield plan.poc_command
@@ -195,6 +213,8 @@ def _security_commands(plan: ValidationPlan) -> Iterable[CommandSpec]:
         yield plan.scanner_command
 
 
+# 主機模式（測試用）：指令必須執行資產目錄裡的檔案；
+# 若用直譯器（如 python）執行，直譯器必須是絕對路徑，且不能來自被修補的專案
 def _verify_host_command(spec: CommandSpec, root: Path, repo: Path) -> None:
     entrypoint_index: int | None = None
     for index, argument in enumerate(spec.argv):
@@ -235,6 +255,8 @@ def _verify_host_command(spec: CommandSpec, root: Path, repo: Path) -> None:
             )
 
 
+# 容器模式：指令必須執行掛載在 /harness 的檔案；
+# 直譯器不能來自 /workspace（那是候選修補的程式碼），必須是映像檔內建的
 def _verify_container_command(spec: CommandSpec, root: Path) -> None:
     mount = PurePosixPath("/harness")
     entrypoint_index: int | None = None
@@ -277,6 +299,7 @@ def _verify_container_command(spec: CommandSpec, root: Path) -> None:
             )
 
 
+# 資產檔案必須是第 0 個參數（直接執行）或第 1 個參數（交給直譯器執行），否則指令沒綁定到資產
 def _require_executed_harness_entrypoint(
     spec: CommandSpec,
     entrypoint_index: int | None,
@@ -289,6 +312,8 @@ def _require_executed_harness_entrypoint(
         )
 
 
+# 讀取檔案並確認讀取期間沒被更動：
+# 不跟隨符號連結（O_NOFOLLOW）、讀前後比對檔案狀態、實際讀到的大小要與狀態一致。
 def _read_stable_regular_file(path: Path, before: os.stat_result, limit: int) -> bytes:
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
@@ -328,6 +353,7 @@ def _read_stable_regular_file(path: Path, before: os.stat_result, limit: int) ->
         ) from exc
 
 
+# 比較兩次取得的檔案狀態是否相同（裝置、inode、模式、大小、修改時間）
 def _same_file(left: os.stat_result, right: os.stat_result) -> bool:
     return (
         left.st_dev,
@@ -344,12 +370,14 @@ def _same_file(left: os.stat_result, right: os.stat_result) -> bool:
     )
 
 
+# 判斷是否為符號連結或 Windows 的 reparse point（連結的一種）
 def _is_link_or_reparse(value: os.stat_result) -> bool:
     attributes = getattr(value, "st_file_attributes", 0)
     reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
     return stat.S_ISLNK(value.st_mode) or bool(attributes & reparse_flag)
 
 
+# 兩個路徑是否有包含關係（任一方是另一方的子路徑）
 def _paths_overlap(left: Path, right: Path) -> bool:
     try:
         left.relative_to(right)

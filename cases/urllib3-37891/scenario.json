@@ -30,7 +30,23 @@
   "plan": {
     "schema_version": "1.0",
     "build_commands": [],
-    "test_commands": [],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python",
+          "-m",
+          "pytest",
+          "/harness/test_regression_cve_2024_37891.py",
+          "-q",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "timeout_seconds": 60
+      }
+    ],
     "poc_command": {
       "schema_version": "1.0",
       "name": "urllib3-proxy-auth-leak-poc",

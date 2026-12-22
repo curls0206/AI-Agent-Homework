@@ -1,3 +1,5 @@
+# 測試驗證 Oracle（oracle.py）。用「腳本化的假執行器」代替真正的容器，由它依工作目錄的內容產生證據，
+# 因此能精準檢查 Oracle 的判斷邏輯：基準線、PoC 與掃描器的差異比對、證據不足、基礎設施錯誤，以及驗證資產不能被竄改。
 from __future__ import annotations
 
 import json
@@ -63,22 +65,27 @@ REGRESSION_DIFF = """diff --git a/app.py b/app.py
 """
 
 
+# 建立一個假的驗證指令
 def _command(name: str, *, required: bool = True) -> CommandSpec:
     return CommandSpec(name=name, argv=(f"fake-{name}",), required=required)
 
 
+# 建立測試用的候選修補
 def _candidate(task_id: str, diff: str) -> PatchCandidate:
     return PatchCandidate(task_id=task_id, diff=diff, generated_by="test")
 
 
+# 可預測的假執行器：依工作目錄裡檔案的內容決定指令的結果（例如程式含 BROKEN 就讓建置失敗）
 class ScriptedRunner:
     """Deterministic runner that derives evidence from the materialized tree."""
 
+    # 設定各指令的行為表與記錄執行過的工作目錄
     def __init__(self) -> None:
         self.behavior: dict[str, str] = {}
         self.mutate_build_workspace = False
         self.workspaces: dict[str, list[Path]] = {}
 
+    # 依指令名稱與工作目錄內容回傳預先設計的結果
     async def run(self, spec: CommandSpec, workspace: Path) -> CommandResult:
         workspace = workspace.resolve()
         self.workspaces.setdefault(spec.name, []).append(workspace)
@@ -166,6 +173,7 @@ class ScriptedRunner:
             )
         raise AssertionError(f"unexpected fake command: {spec.name}")
 
+    # 輔助：組出一個指令執行結果
     @staticmethod
     def _result(
         spec: CommandSpec,
@@ -187,7 +195,9 @@ class ScriptedRunner:
         )
 
 
+# Oracle 判斷邏輯的測試
 class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
+    # 建立暫存的 git repo（含漏洞版程式與基準 commit）、受信任的驗證資產與 Oracle
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory(prefix="oracle-tests-")
         self.repo = Path(self.temporary.name) / "repo"
@@ -220,9 +230,11 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
             digest_sha256=compute_harness_digest(self.harness),
         )
 
+    # 清除暫存目錄
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    # 輔助：在測試 repo 內執行 git 指令
     def _git(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ("git", "-C", str(self.repo), *args),
@@ -232,6 +244,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
             encoding="utf-8",
         )
 
+    # 輔助：組出驗證計畫（可選擇是否包含 PoC 與掃描器）
     def _plan(self, *, poc: bool = True, scanner: bool = True) -> ValidationPlan:
         return ValidationPlan(
             harness=self.trusted_harness if poc or scanner else None,
@@ -256,6 +269,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
             target_finding=TARGET_FINDING if scanner else None,
         )
 
+    # 基準線使用指定 commit 的內容（不是工作目錄的修改），並產出結構化的證據
     async def test_baseline_uses_exact_commit_and_structured_evidence(self) -> None:
         (self.repo / "app.py").write_text(PATCHED_SOURCE, encoding="utf-8")
 
@@ -272,6 +286,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
             "Oracle must never mutate or reset the source worktree",
         )
 
+    # 正確的修補在 PoC 與掃描器前後差異都成立時，判定為已驗證
     async def test_correct_patch_is_verified_with_poc_and_scanner_delta(self) -> None:
         plan = self._plan()
         baseline = await self.oracle.prepare_baseline(self.task, plan)
@@ -288,6 +303,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(SecurityOutcome.BLOCKED, outcomes["candidate.poc"])
         self.assertEqual(SecurityOutcome.CLEAN, outcomes["candidate.scanner"])
 
+    # 建置階段即使偷偷改了工作目錄（想讓漏洞「看起來」消失），PoC 仍在另一份全新的目錄執行，照樣看到漏洞，所以判定拒絕
     async def test_build_workspace_cannot_tamper_with_security_evidence(self) -> None:
         self.runner.mutate_build_workspace = True
         plan = self._plan(poc=True, scanner=False)
@@ -311,6 +327,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
             self.runner.workspaces["poc"][-1],
         )
 
+    # 沒有 PoC 也沒有掃描器時，基準線不可用；候選不會繼續跑到建置階段，結果是證據不足
     async def test_no_security_signal_is_inconclusive(self) -> None:
         plan = self._plan(poc=False, scanner=False)
         baseline = await self.oracle.prepare_baseline(self.task, plan)
@@ -326,6 +343,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(OverallVerdict.INCONCLUSIVE, result.overall)
         self.assertNotIn("candidate.patch.build", {item.stage for item in result.stages})
 
+    # 基準線是用「PoC＋掃描器」的計畫建立的，不能拿去套用在只有 PoC 的寬鬆計畫上；不一致時回報 baseline_plan_mismatch（基礎設施錯誤），且不會開始驗證候選
     async def test_baseline_cannot_be_reused_with_a_weaker_plan(self) -> None:
         baseline_plan = self._plan(poc=True, scanner=False)
         baseline = await self.oracle.prepare_baseline(self.task, baseline_plan)
@@ -348,6 +366,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("baseline_plan_mismatch", result.stages[-1].reason_code)
         self.assertNotIn("candidate.patch.build", {item.stage for item in result.stages})
 
+    # 驗證資產目錄與被修補的 repo 重疊（探測程式放在 repo 內，等於候選能控制它），基準線不可用並回報 harness_repository_overlap
     async def test_in_repository_probe_cannot_be_trusted_security_evidence(self) -> None:
         in_repo_probe = self.repo / "probe.py"
         in_repo_probe.write_text("print('candidate-controlled')\n", encoding="utf-8")
@@ -369,6 +388,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("harness_repository_overlap", baseline.stages[0].reason_code)
         self.assertFalse(self.runner.workspaces)
 
+    # 基準線建立之後驗證資產被改動，雜湊對不上（harness_digest_mismatch），候選不會被驗證，結果是 infra_error
     async def test_harness_mutation_after_baseline_blocks_candidate(self) -> None:
         plan = self._plan(poc=True, scanner=False)
         baseline = await self.oracle.prepare_baseline(self.task, plan)
@@ -387,6 +407,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual("harness_digest_mismatch", harness.reason_code)
         self.assertNotIn("candidate.patch.build", {item.stage for item in result.stages})
 
+    # 修補後 PoC 仍然成功、或掃描器仍發現同一個問題，就拒絕
     async def test_surviving_exploit_and_scanner_finding_are_rejected(self) -> None:
         plan = self._plan()
         baseline = await self.oracle.prepare_baseline(self.task, plan)
@@ -400,6 +421,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(OverallVerdict.REJECTED, result.overall)
 
+    # PoC 驗證資產本身出問題（輸出格式錯誤、非 0 結束、逾時、找不到、狀態不健康）都要歸類為基礎設施錯誤，而不是修補失敗
     async def test_security_harness_failures_are_infrastructure_errors(self) -> None:
         plan = self._plan(poc=True, scanner=False)
         baseline = await self.oracle.prepare_baseline(self.task, plan)
@@ -418,6 +440,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(SecurityOutcome.HARNESS_ERROR, poc.security_outcome)
         self.runner.behavior.pop("poc", None)
 
+    # 掃描器驗證資產壞掉同理，歸類為基礎設施錯誤
     async def test_scanner_harness_failures_are_infrastructure_errors(self) -> None:
         plan = self._plan(poc=False, scanner=True)
         baseline = await self.oracle.prepare_baseline(self.task, plan)
@@ -439,6 +462,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
                 )
         self.runner.behavior.pop("scanner", None)
 
+    # 必要的修補後 PoC 證據拿不到（not_available）時，判定為證據不足，不能算成功
     async def test_required_patched_evidence_not_available_is_inconclusive(self) -> None:
         plan = self._plan(poc=True, scanner=False)
         baseline = await self.oracle.prepare_baseline(self.task, plan)
@@ -456,6 +480,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(StageVerdict.SKIPPED, poc.verdict)
         self.assertEqual(SecurityOutcome.NOT_AVAILABLE, poc.security_outcome)
 
+    # PoC 驗證資產在基準線階段就壞掉（非 0 結束）：基準線不可用，候選結果維持 infra_error，也不會去套用修補
     async def test_baseline_harness_infrastructure_error_is_preserved(self) -> None:
         self.runner.behavior["poc"] = "nonzero"
         plan = self._plan(poc=True, scanner=False)
@@ -472,6 +497,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(OverallVerdict.INFRA_ERROR, result.overall)
         self.assertFalse(any(stage.stage.startswith("candidate.patch") for stage in result.stages))
 
+    # 基準線的程式本身就打不出漏洞時，基準線不可用，結果是證據不足
     async def test_baseline_not_vulnerable_is_unusable_and_inconclusive(self) -> None:
         self.runner.behavior["poc"] = "force_blocked"
         plan = self._plan(poc=True, scanner=False)
@@ -487,6 +513,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(baseline.usable)
         self.assertEqual(OverallVerdict.INCONCLUSIVE, result.overall)
 
+    # 只有掃描器時：目標問題在修補後消失的正確修補算已驗證，什麼都沒改的修補則拒絕
     async def test_scanner_alone_requires_stable_fingerprint_delta(self) -> None:
         plan = self._plan(poc=False, scanner=True)
         baseline = await self.oracle.prepare_baseline(self.task, plan)
@@ -508,6 +535,7 @@ class VerificationOracleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(OverallVerdict.VERIFIED_FIX, fixed.overall)
         self.assertEqual(OverallVerdict.REJECTED, unchanged.overall)
 
+    # 修補套不上或建置失敗，是被拒絕，不是已驗證
     async def test_patch_and_build_failures_are_rejected_not_verified(self) -> None:
         plan = self._plan(poc=True, scanner=False)
         baseline = await self.oracle.prepare_baseline(self.task, plan)

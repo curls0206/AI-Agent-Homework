@@ -3,6 +3,7 @@
 # original Dockerfile). Built once with network access; every run itself has no network.
 FROM python:3.11-alpine@sha256:25976e9d34a0fab1f278cae931f34c8303d97bf0c0d7f85b6b4dcf641d7702a4
 
+# 安裝案例的回歸測試要匯入的少數純 Python 套件（版本固定）；與預設映像相同，之後建立非 root 帳號
 RUN pip install --no-cache-dir pytest==8.3.5 orderly-set==5.4.1 markupsafe==2.1.5 \
     && addgroup -g 10001 runner \
     && adduser -D -H -u 10001 -G runner runner

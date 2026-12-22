@@ -1,3 +1,4 @@
+# 測試作業 3 的合成漏洞程式（course_fixtures.py）：情境可載入、位置涵蓋漏洞函式、提示不洩漏修法，PoC 與回歸測試能區分漏洞版與修好的版本；另有放進 Podman 驗證的測試。
 from __future__ import annotations
 
 import contextlib
@@ -133,12 +134,14 @@ GOOD_APP = {
 }
 
 
+# 輔助：在指定目錄執行一支 Python 腳本（逾時 60 秒），回傳執行結果
 def _run_python(script: Path, cwd: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         (sys.executable, str(script)), cwd=cwd, capture_output=True, text=True, timeout=60
     )
 
 
+# 輔助：把 app.py 換成新內容、取出相對於基準版本的 git diff，再還原檔案
 def _git_diff_of(repo: Path, new_app: str) -> str:
     (repo / "app.py").write_text(new_app, encoding="utf-8", newline="\n")
     diff = subprocess.run(
@@ -148,7 +151,9 @@ def _git_diff_of(repo: Path, new_app: str) -> str:
     return diff
 
 
+# 合成漏洞程式與情境檔的檢查
 class FixtureScenarioTests(unittest.TestCase):
+    # 每個合成程式都能產生可載入的情境檔
     def test_every_fixture_produces_a_loadable_scenario(self) -> None:
         for name in fixture_names():
             for mode in ("located", "zero"):
@@ -158,6 +163,7 @@ class FixtureScenarioTests(unittest.TestCase):
                     self.assertEqual((), scenario.candidates)
                     self.assertEqual(1 if mode == "located" else 0, len(scenario.locations))
 
+    # 情境檔給的程式碼位置要涵蓋整個漏洞函式
     def test_location_lines_cover_the_vulnerable_function(self) -> None:
         for name, spec in FIXTURES.items():
             with self.subTest(name=name):
@@ -165,6 +171,7 @@ class FixtureScenarioTests(unittest.TestCase):
                 text = "\n".join(lines[spec.location.start_line - 1 : spec.location.end_line])
                 self.assertIn(f"def {spec.location.function_name}", text)
 
+    # 漏洞說明只描述問題，不指示怎麼修
     def test_rationale_does_not_prescribe_the_fix(self) -> None:
         banned = ("escape", "parameter", "realpath", "commonpath", "shlex", "sanitize", "?")
         for name, spec in FIXTURES.items():
@@ -172,10 +179,12 @@ class FixtureScenarioTests(unittest.TestCase):
                 rationale = spec.location.rationale.lower()
                 self.assertFalse(any(word in rationale for word in banned), rationale)
 
+    # 作業 3 的合成案例至少 10 個，而且每個都有參考的正確修法
     def test_assignment3_set_has_at_least_ten_cases_and_each_has_a_reference_fix(self) -> None:
         self.assertGreaterEqual(len(FIXTURES), 10)
         self.assertEqual(set(FIXTURES), set(GOOD_APP))
 
+    # 不用容器也能確認：漏洞版 PoC 成功攻擊、修好版 PoC 被擋住，回歸測試兩者都通過
     def test_poc_and_regression_discriminate_without_a_container(self) -> None:
         """Vulnerable code trips the PoC; the reference fix passes PoC and regression."""
 
@@ -187,6 +196,7 @@ class FixtureScenarioTests(unittest.TestCase):
                 repo = Path(scenario.task.repo_path)
                 poc = Path(scenario.plan.harness.root) / "poc.py"
 
+                # 輔助：在目前版本的程式上跑 PoC，回傳判定結果（vulnerable 或 blocked）
                 def outcome() -> str:
                     done = _run_python(poc, repo)
                     self.assertEqual(0, done.returncode, done.stderr)
@@ -206,6 +216,7 @@ class FixtureScenarioTests(unittest.TestCase):
                 done = _run_python(regression, repo)
                 self.assertEqual(0, done.returncode, f"regression fails on the fix: {done.stderr}")
 
+    # 名稱不存在，或輸出目錄已經存在時要拒絕（避免覆蓋）
     def test_unknown_fixture_and_existing_directory_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):
@@ -215,8 +226,10 @@ class FixtureScenarioTests(unittest.TestCase):
                 write_fixture("cwe79", Path(tmp))
 
 
+# 把合成案例放進 Podman 沙箱，用真實的 Oracle 驗證（需要 Podman）
 @unittest.skipUnless(IMAGE, "Podman gate supplies VULNREPAIR_PODMAN_IMAGE")
 class FixtureOracleInPodmanTests(unittest.TestCase):
+    # 參考的正確修法判定為已驗證，什麼都沒改的修補則被拒絕
     def test_good_fix_is_verified_and_noop_fix_is_rejected(self) -> None:
         for name in fixture_names():
             with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:

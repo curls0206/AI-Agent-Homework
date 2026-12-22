@@ -9,13 +9,18 @@
 #   <anything else>              passed to `python3 -m vulnrepair`
 set -eu
 
+# 預設沙箱映像的標籤，以及輸出目錄（可用環境變數 VULNREPAIR_OUT 覆寫，預設 /out）
 SANDBOX_TAG="vulnrepair-sandbox:local"
 OUT_DIR="${VULNREPAIR_OUT:-/out}"
 
+# 把訊息印到 stderr，避免混進指令的正常輸出
 log() { echo "[agent] $*" >&2; }
 
 # Nested Podman can only enforce pids / memory / cpu limits when the controllers are delegated
 # to child cgroups. Fail closed instead of silently running the sandbox without limits.
+# 確認並設定 cgroup：巢狀 Podman 要在子 cgroup 中限制行程數、記憶體與 CPU，
+# 前提是這些控制器已被委派下來。做不到就直接失敗，而不是悄悄在沒有資源限制的情況下執行沙箱。
+# 做法：先把目前所有行程搬到 agent-init 子群組（cgroup v2 規定有行程的群組不能再開子控制器），再開啟 cpu／memory／pids。
 setup_cgroups() {
     if [ ! -f /sys/fs/cgroup/cgroup.controllers ] || [ ! -w /sys/fs/cgroup ]; then
         log "ERROR: cgroup v2 is not writable. Run the container with --privileged."
@@ -31,6 +36,8 @@ setup_cgroups() {
     fi
 }
 
+# 確認沙箱映像存在，沒有就建置（只在第一次）；並把它的 sha256 ID 匯出成 VULNREPAIR_SANDBOX_IMAGE。
+# 預設映像不需要網路；CVE 映像要安裝幾個固定版本的套件，所以建置時需要網路（執行驗證時一律無網路）。
 ensure_sandbox_image() {
     tag="${1:-$SANDBOX_TAG}"; containerfile="${2:-/app/sandbox/Containerfile}"
     # the default image needs no network to build; the CVE image installs a few pinned packages
@@ -43,6 +50,7 @@ ensure_sandbox_image() {
     export VULNREPAIR_SANDBOX_IMAGE
 }
 
+# solve 子命令：讓 LLM 修補一個測試用的漏洞程式，並在結束時印出決策軌跡
 solve() {
     if [ "$#" -lt 1 ]; then
         log "usage: solve <case> [vulnrepair repair options]  (list the cases: vulnrepair fixture --help)"
@@ -67,9 +75,11 @@ solve() {
     exit "$status"
 }
 
+# 第一個參數是子命令，沒給就跑 demo；其餘參數原樣傳給對應的程式
 command="${1:-demo}"
 [ "$#" -gt 0 ] && shift
 
+# 依子命令分派；每個都先設好 cgroup 並確認映像，再用 exec 換成實際要跑的程式
 case "$command" in
     shell)
         setup_cgroups; ensure_sandbox_image
@@ -91,6 +101,14 @@ case "$command" in
     experiment)
         setup_cgroups; ensure_sandbox_image vulnrepair-sandbox-cve:local /app/sandbox/Containerfile.cve
         exec python3 /app/scripts/run_experiment.py --out "$OUT_DIR/experiment" "$@"
+        ;;
+    revalidate)
+        setup_cgroups; ensure_sandbox_image vulnrepair-sandbox-cve:local /app/sandbox/Containerfile.cve
+        exec python3 /app/scripts/revalidate.py "$@"
+        ;;
+    check-cases)
+        setup_cgroups; ensure_sandbox_image vulnrepair-sandbox-cve:local /app/sandbox/Containerfile.cve
+        exec python3 /app/scripts/check_cases.py "$@"
         ;;
     test)
         setup_cgroups; ensure_sandbox_image

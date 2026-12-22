@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "python-multipart-cve-2024-53981",
+    "cve_id": "CVE-2024-53981",
+    "cwe_id": "CWE-770",
+    "description": "python-multipart 0.0.26 and earlier: MultipartParser does not bound the number of MIME headers that can appear within a single part of a multipart request body. An HTTP client can send a part that contains an unbounded sequence of header lines; the parser accumulates each header in memory as it cycles through the HEADER_FIELD_START and HEADER_FIELD states, with no counter or limit on how many times this cycle can repeat per part. A single crafted request body can exhaust available memory and CPU before any application-level handler is invoked.",
+    "repo_path": "<filled at run time>",
+    "language": "python",
+    "affected_versions": "0.0.26",
+    "base_ref": "HEAD"
+  },
+  "locations": [
+    {
+      "schema_version": "1.0",
+      "file_path": "python_multipart/multipart.py",
+      "function_name": "MultipartParser.__init__",
+      "start_line": 977,
+      "end_line": 999,
+      "confidence": 1.0,
+      "rationale": "MultipartParser.__init__ sets up the parser's limits and state; nothing here restricts how many headers a single part may carry."
+    },
+    {
+      "schema_version": "1.0",
+      "file_path": "python_multipart/multipart.py",
+      "function_name": "MultipartParser._internal_write",
+      "start_line": 1036,
+      "end_line": 1186,
+      "confidence": 1.0,
+      "rationale": "MultipartParser._internal_write runs the header states for each part; nothing in these transitions restricts how many header lines one part may carry."
+    }
+  ],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python",
+          "-m",
+          "pytest",
+          "/harness/test_regression_cve_2024_53981.py",
+          "-v",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "timeout_seconds": 60
+      }
+    ],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "multipart-header-count-poc",
+      "argv": [
+        "python",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 30
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 8,
+    "max_candidates": 24,
+    "max_validations": 20,
+    "max_model_calls": 60,
+    "max_cost_usd": 10.0,
+    "max_elapsed_seconds": 3600.0,
+    "batch_size": 3
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "gitpython-cve-2022-24439",
+    "cve_id": "CVE-2022-24439",
+    "cwe_id": "CWE-78",
+    "description": "GitPython is a Python library used to interact with Git repositories. In versions before 3.1.30, the library is vulnerable to Remote Code Execution (RCE) due to improper user input validation. The Repo.clone_from() function accepts a URL parameter that is passed without sanitization to an underlying git subprocess call. By crafting a malicious URL using the git ext:: transport protocol, an attacker who controls the URL argument can cause the git process to execute arbitrary operating system commands on the host running the Python code.",
+    "repo_path": "<filled at run time>",
+    "language": "python",
+    "affected_versions": "3.1.29",
+    "base_ref": "HEAD",
+    "references": [
+      "https://github.com/gitpython-developers/GitPython/security/advisories/GHSA-hcpj-qp55-gfph",
+      "https://github.com/gitpython-developers/GitPython/commit/ef9a34f"
+    ]
+  },
+  "locations": [],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python",
+          "-m",
+          "pytest",
+          "tests/test_regression_cve.py",
+          "-q",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "timeout_seconds": 60
+      }
+    ],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "gitpython-ext-protocol-rce-poc",
+      "argv": [
+        "python",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 30
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 10,
+    "max_candidates": 30,
+    "max_validations": 20,
+    "max_model_calls": 60,
+    "max_cost_usd": 10.0,
+    "max_elapsed_seconds": 3600.0,
+    "batch_size": 3
+  }
+}

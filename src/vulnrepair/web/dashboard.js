@@ -1,9 +1,16 @@
+// 唯讀的執行結果儀表板（前端）。
+// 從後端的 /api/runs 取得執行清單與每次執行的詳細結果，顯示：
+//   左側執行清單、KPI 統計、基準線、各候選的驗證矩陣、驗證證據、事件軌跡與 diff。
+// 所有內容都用 textContent 填入、不把字串當 HTML 解析，避免被結果檔裡的字串注入腳本。
 "use strict";
 
+// 常數：自動刷新間隔 10 秒、diff 最多顯示 4000 行、單段輸出最多顯示 30000 字元（避免頁面被超大內容拖垮）
 const REFRESH_INTERVAL_MS = 10000;
 const MAX_DIFF_LINES = 4000;
 const MAX_OUTPUT_CHARS = 30000;
 
+// 整個頁面的狀態：執行清單、目前選中的執行與候選、詳細資料、自動刷新設定，
+// 以及進行中請求的 AbortController（新請求開始時可取消舊的，避免舊資料覆蓋新資料）
 const state = {
   runs: [],
   selectedRunId: null,
@@ -17,12 +24,15 @@ const state = {
   currentDiff: "",
 };
 
+// 頁面元素的快取（啟動時由 cacheElements 填入）
 const elements = {};
 
+// 依 id 取元素
 function byId(id) {
   return document.getElementById(id);
 }
 
+// 建立元素的小工具：指定標籤、樣式類別與文字（用 textContent，不會解析 HTML）
 function node(tag, className, text) {
   const item = document.createElement(tag);
   if (className) item.className = className;
@@ -30,41 +40,50 @@ function node(tag, className, text) {
   return item;
 }
 
+// 設定元素文字；值是空的就顯示備用文字
 function setText(target, value, fallback = "-") {
   target.textContent = value === undefined || value === null || value === "" ? fallback : String(value);
 }
 
+// 確保拿到陣列（資料不合預期時退回空陣列，不會讓頁面壞掉）
 function asArray(value) {
   return Array.isArray(value) ? value : [];
 }
 
+// 確保拿到物件
 function asObject(value) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
+// 轉成有限數字，失敗用備用值
 function numeric(value, fallback = 0) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
+// 取得數量：陣列取長度，數字取數值
 function countOf(value) {
   return Array.isArray(value) ? value.length : Math.max(0, numeric(value));
 }
 
+// 超過長度就截斷並註明
 function truncate(value, limit) {
   const text = value === undefined || value === null ? "" : String(value);
   return text.length > limit ? `${text.slice(0, limit)}\n[output truncated in dashboard]` : text;
 }
 
+// 把長編號縮短顯示
 function shortId(value, size = 12) {
   const text = value === undefined || value === null ? "" : String(value);
   return text.length > size ? `${text.slice(0, size)}...` : text || "-";
 }
 
+// 金額格式（四位小數）
 function formatMoney(value) {
   return `$${numeric(value).toFixed(4)}`;
 }
 
+// 耗時格式：毫秒、秒、或「分 秒」
 function formatDuration(value) {
   const seconds = numeric(value);
   if (seconds < 1) return `${Math.round(seconds * 1000)}ms`;
@@ -73,10 +92,12 @@ function formatDuration(value) {
   return `${minutes}m ${Math.round(seconds % 60)}s`;
 }
 
+// 整數加千分位
 function formatInteger(value) {
   return Math.max(0, Math.round(numeric(value))).toLocaleString();
 }
 
+// 日期時間格式（台灣時區習慣，24 小時制）；無法解析就原樣顯示
 function formatDate(value) {
   if (!value) return "時間未知";
   const normalized = typeof value === "number" && value < 1000000000000 ? value * 1000 : value;
@@ -92,6 +113,7 @@ function formatDate(value) {
   }).format(date);
 }
 
+// 狀態代碼對應的中文說明
 const STATUS_COPY = {
   verified_fix: "已驗證修復",
   rejected: "已拒絕",
@@ -113,15 +135,18 @@ const STATUS_COPY = {
   timeout: "逾時",
 };
 
+// 狀態統一轉小寫；沒有值視為 inconclusive
 function normalizeStatus(value) {
   return String(value || "inconclusive").toLowerCase();
 }
 
+// 取得狀態的顯示文字
 function statusLabel(value) {
   const key = normalizeStatus(value);
   return STATUS_COPY[key] || key.replaceAll("_", " ");
 }
 
+// 狀態對應的樣式：通過類（綠）、失敗類（紅）、不確定類（黃）
 function statusClass(value) {
   const key = normalizeStatus(value);
   if (["verified_fix", "pass", "passed", "clean", "blocked"].includes(key)) return "status-verified";
@@ -130,20 +155,24 @@ function statusClass(value) {
   return "";
 }
 
+// 建立狀態徽章元素
 function badge(value) {
   return node("span", `status-badge ${statusClass(value)}`, statusLabel(value));
 }
 
+// 把訊息放進螢幕閱讀器專用的播報區（無障礙）
 function announce(message) {
   setText(elements.announcer, message, "");
 }
 
+// 更新頂端的連線狀態指示（上線／離線／警告）
 function setConnection(mode, label) {
   elements.connectionStatus.classList.remove("is-online", "is-offline", "is-warning");
   if (mode) elements.connectionStatus.classList.add(mode);
   setText(elements.connectionLabel, label);
 }
 
+// 切換左側清單的顯示狀態：載入中、沒有資料、錯誤、搜尋無結果，或正常顯示清單
 function setRailState(name, message = "") {
   [elements.railLoading, elements.railEmpty, elements.railError, elements.railNoResults].forEach((item) => {
     item.hidden = true;
@@ -158,6 +187,7 @@ function setRailState(name, message = "") {
   if (name === "no-results") elements.railNoResults.hidden = false;
 }
 
+// 取得 JSON 的共用函式：不快取、可被取消；回應不是合法 JSON 或狀態碼不是 2xx 都丟出錯誤
 async function requestJson(url, controller) {
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
@@ -177,10 +207,12 @@ async function requestJson(url, controller) {
   return payload;
 }
 
+// 從清單中找出某次執行的摘要
 function getSummary(runId = state.selectedRunId) {
   return state.runs.find((run) => String(run.run_id) === String(runId)) || {};
 }
 
+// 決定執行的整體狀態：優先用後端算好的；否則有選定修補就是已驗證，其餘依驗證結果推斷
 function inferRunStatus(run, summary = {}) {
   if (summary.status) return normalizeStatus(summary.status);
   if (run.chosen) return "verified_fix";
@@ -190,6 +222,7 @@ function inferRunStatus(run, summary = {}) {
   return "inconclusive";
 }
 
+// 畫出左側執行清單：先依搜尋文字與狀態篩選，再逐項建立按鈕（點擊即切換到該次執行）
 function renderRunList() {
   const query = elements.runSearch.value.trim().toLowerCase();
   const filter = elements.verdictFilter.value;
@@ -229,6 +262,9 @@ function renderRunList() {
   elements.runList.append(fragment);
 }
 
+// 重新載入執行清單：取消舊請求、更新連線狀態、排序（新的在前）；
+// 如果目前選的執行不在清單中就改選第一個，最後載入它的詳細資料。
+// quiet 模式用於背景自動刷新，不會讓畫面閃一下載入中。
 async function refreshRuns(options = {}) {
   if (state.refreshing && !options.force) return;
   state.refreshing = true;
@@ -288,6 +324,7 @@ async function refreshRuns(options = {}) {
   }
 }
 
+// 選擇一次執行：更新狀態、重畫清單並載入詳細資料
 async function selectRun(runId) {
   if (!runId) return;
   state.selectedRunId = runId;
@@ -296,12 +333,14 @@ async function selectRun(runId) {
   await loadDetail(runId);
 }
 
+// 顯示「請選擇執行」的提示畫面
 function showPlaceholder() {
   elements.dashboard.hidden = true;
   elements.detailError.hidden = true;
   elements.detailPlaceholder.hidden = false;
 }
 
+// 顯示詳細資料載入失敗的畫面
 function showDetailError(message) {
   elements.dashboard.hidden = true;
   elements.detailPlaceholder.hidden = true;
@@ -309,6 +348,8 @@ function showDetailError(message) {
   setText(elements.detailErrorMessage, message, "API 暫時無法使用。");
 }
 
+// 載入單次執行的完整資料。若使用者在等待期間又換了選擇，就丟棄這次結果；
+// 背景刷新失敗時保留目前畫面，只顯示警告。
 async function loadDetail(runId, options = {}) {
   if (!runId) return;
   if (!options.quiet) {
@@ -343,6 +384,8 @@ async function loadDetail(runId, options = {}) {
   }
 }
 
+// 把一次執行的資料畫到頁面各區塊（標題、KPI、中繼資料、基準線、矩陣、證據、軌跡）；
+// 沒有選候選時預設選用被採用的那個，否則第一個
 function renderDetail(run) {
   const summary = getSummary(run.run_id);
   const candidates = asArray(run.all_candidates);
@@ -370,6 +413,7 @@ function renderDetail(run) {
   renderTrace(asArray(run.trace));
 }
 
+// 畫 KPI：候選數、驗證數、模型呼叫與 token、耗時與輪數、費用
 function renderKpis(run, candidates, validations) {
   const cost = asObject(run.cost);
   const budget = asObject(run.budget);
@@ -386,6 +430,7 @@ function renderKpis(run, candidates, validations) {
   setText(elements.kpiCostNote, budget.max_cost_usd !== undefined ? `${formatMoney(budget.max_cost_usd)} budget` : "預算未設定");
 }
 
+// 畫中繼資料：任務、執行編號、輸入指紋、commit 與目錄樹雜湊、輪數
 function renderMeta(run) {
   const snapshot = asObject(asObject(run.baseline).snapshot);
   setText(elements.metaTaskId, run.task_id);
@@ -396,12 +441,14 @@ function renderMeta(run) {
   setText(elements.metaAttempts, formatInteger(run.attempts));
 }
 
+// 在定義清單（dl）加一組「名稱：值」
 function addDefinition(list, term, value) {
   const row = node("div");
   row.append(node("dt", "", term), node("dd", "", value));
   list.append(row);
 }
 
+// 畫基準線狀態與各項預算的使用情形（已用／上限）
 function renderBaseline(run) {
   const baseline = asObject(run.baseline);
   const usable = baseline.usable === true;
@@ -422,10 +469,13 @@ function renderBaseline(run) {
   addDefinition(elements.budgetList, "Elapsed", `${formatDuration(cost.elapsed_seconds)} / ${formatDuration(budget.max_elapsed_seconds)}`);
 }
 
+// 找出某個候選對應的驗證結果
 function validationFor(validations, candidateId) {
   return validations.find((item) => String(item.candidate_id) === String(candidateId)) || null;
 }
 
+// 畫驗證矩陣：每列一個候選，欄位是各驗證階段（建置、測試、PoC…）的結果與原因代碼；
+// 點候選可切換下方的證據與 diff。
 function renderMatrix(candidates, validations, chosenId) {
   elements.validationMatrix.replaceChildren();
   setText(elements.matrixSummary, `${candidates.length} CANDIDATES`);
@@ -489,10 +539,12 @@ function renderMatrix(candidates, validations, chosenId) {
   elements.validationMatrix.append(table);
 }
 
+// 取得目前選中的候選
 function selectedCandidate(candidates) {
   return candidates.find((candidate) => String(candidate.candidate_id) === String(state.selectedCandidateId)) || null;
 }
 
+// 畫選中候選的證據與 diff
 function renderCandidateInspection(candidates, validations) {
   const candidate = selectedCandidate(candidates);
   const validation = candidate ? validationFor(validations, candidate.candidate_id) : null;
@@ -501,6 +553,7 @@ function renderCandidateInspection(candidates, validations) {
   renderDiff(candidate);
 }
 
+// 畫證據清單：先是基準線的階段，再是這個候選的階段
 function renderEvidence(candidate, validation, baselineStages) {
   elements.evidenceList.replaceChildren();
   const stages = validation ? asArray(validation.stages) : [];
@@ -517,6 +570,8 @@ function renderEvidence(candidate, validation, baselineStages) {
   }
 }
 
+// 畫一組階段證據。每個階段是可展開的卡片，第一個或失敗的預設展開；
+// 內容有訊息、結束碼、耗時、執行的指令、stdout／stderr 與附件。
 function appendEvidenceGroup(label, stages, baseline) {
   const heading = node("div", "evidence-group-heading");
   heading.append(node("strong", "", label), node("span", "", `${stages.length} STAGES`));
@@ -565,6 +620,7 @@ function appendEvidenceGroup(label, stages, baseline) {
   });
 }
 
+// 把指令格式化成一行字串（相容多種資料形狀）
 function formatCommand(value) {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.map(String).join(" ");
@@ -575,6 +631,7 @@ function formatCommand(value) {
   return "";
 }
 
+// 加入可摺疊的輸出區塊（超過上限會截斷）
 function addOutput(parent, label, value) {
   if (value === undefined || value === null || String(value) === "") return;
   const details = node("details", "stage-output");
@@ -583,6 +640,7 @@ function addOutput(parent, label, value) {
   parent.append(details);
 }
 
+// 把事件屬性統一成 [key, value] 陣列
 function attributePairs(value) {
   if (Array.isArray(value)) {
     return value.flatMap((item) => Array.isArray(item) && item.length >= 2 ? [[item[0], item[1]]] : []);
@@ -590,6 +648,7 @@ function attributePairs(value) {
   return Object.entries(asObject(value));
 }
 
+// 畫事件軌跡：依序號排序，每個事件顯示名稱、訊息、候選與屬性
 function renderTrace(events) {
   elements.traceList.replaceChildren();
   const sorted = events.slice().sort((a, b) => numeric(a.sequence) - numeric(b.sequence));
@@ -614,6 +673,7 @@ function renderTrace(events) {
   });
 }
 
+// 畫 diff：統計新增與刪除行數，依內容上色（hunk 標頭、檔案標頭、新增、刪除），並啟用複製按鈕
 function renderDiff(candidate) {
   elements.diffViewer.replaceChildren();
   elements.diffContext.replaceChildren();
@@ -657,6 +717,7 @@ function renderDiff(candidate) {
   elements.copyDiff.disabled = false;
 }
 
+// 複製 diff 到剪貼簿；瀏覽器不支援或 1.5 秒內沒回應就顯示失敗
 async function copyDiff() {
   const value = state.currentDiff;
   if (!value) return;
@@ -678,6 +739,7 @@ async function copyDiff() {
   }
 }
 
+// 設定自動刷新計時器；分頁在背景時不刷新，節省資源
 function scheduleRefresh() {
   if (state.timer) window.clearInterval(state.timer);
   state.timer = null;
@@ -687,6 +749,7 @@ function scheduleRefresh() {
   }, REFRESH_INTERVAL_MS);
 }
 
+// 啟動時把所有用到的元素一次取好；id 的 kebab-case 轉成 camelCase 當作 key
 function cacheElements() {
   const ids = [
     "announcer", "connection-status", "connection-label", "auto-refresh", "refresh-button", "run-count",
@@ -706,6 +769,7 @@ function cacheElements() {
   });
 }
 
+// 綁定按鈕、搜尋、篩選與自動刷新開關的事件
 function bindEvents() {
   elements.refreshButton.addEventListener("click", () => refreshRuns({ force: true }));
   elements.railRetry.addEventListener("click", () => refreshRuns({ force: true }));
@@ -720,6 +784,7 @@ function bindEvents() {
   elements.copyDiff.addEventListener("click", copyDiff);
 }
 
+// 頁面啟動：快取元素、綁事件、設定自動刷新並立刻載入一次
 function start() {
   cacheElements();
   bindEvents();
@@ -727,6 +792,7 @@ function start() {
   refreshRuns({ force: true });
 }
 
+// DOM 還沒載入完就等 DOMContentLoaded，否則直接啟動
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", start, { once: true });
 } else {

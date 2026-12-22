@@ -1,3 +1,4 @@
+# 整合測試：內建 demo 的完整流程（真實的 Oracle，用本機執行器），確認只有正確的修補會被判定為已驗證。
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +15,9 @@ from vulnrepair.orchestrator import RepairOrchestrator
 from vulnrepair.runners import LocalCommandRunner
 
 
+# demo 流程的整合測試
 class DemoIntegrationTests(unittest.TestCase):
+    # demo 給的候選裡，只有好的修補通過全部驗證；無效或有害的候選都要被拒絕
     def test_good_patch_is_the_only_verified_candidate(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, demo_scenario(Path(temporary)) as scenario:
             budget = Budget(

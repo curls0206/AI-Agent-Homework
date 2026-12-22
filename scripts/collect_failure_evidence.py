@@ -21,9 +21,11 @@ from vulnrepair.course_fixtures import write_fixture
 from vulnrepair.store import JsonRunStore
 from vulnrepair.trace_view import render_react_trace
 
+# 一個不存在的映像檔 ID，用來模擬「沙箱映像遺失」
 MISSING_IMAGE = "sha256:" + "0" * 64
 
 
+# 跑一個失敗情境並把結果存成證據檔：可讀的決策軌跡（.trace.txt）與完整結果（.result.json）
 def run_case(
     label: str, scenario: Path, image: str, out: Path, extra: tuple[str, ...] = ()
 ) -> None:
@@ -45,6 +47,8 @@ def run_case(
     print(f"{label}: exit={code} chosen={summary['chosen']}")
 
 
+# 依序跑三個故意造成的失敗情境，每個都會被正確記錄、而不是被當成成功：
+#   1. LLM 連不上（錯誤的位址）  2. 沙箱映像不存在  3. 指令逾時（建置指令睡 60 秒但只給 3 秒）
 def main_cli() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", default=os.environ.get("VULNREPAIR_SANDBOX_IMAGE"))

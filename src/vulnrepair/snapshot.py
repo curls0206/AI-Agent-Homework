@@ -20,14 +20,17 @@ from typing import IO, BinaryIO, Iterator
 from .contracts import SnapshotMetadata
 
 
+# 取得快照的任何一步失敗（解析版本、驗證、解壓、清理），reason_code 說明原因
 class SnapshotError(RuntimeError):
     """Snapshot resolution, validation, extraction, or cleanup failed."""
 
+    # 初始化：保存設定並檢查參數
     def __init__(self, reason_code: str, message: str) -> None:
         super().__init__(message)
         self.reason_code = reason_code
 
 
+# 快照大小與時間的上限：檔案數、單檔大小、總大小、封存檔大小與 git 指令逾時，防止惡意或過大的專案
 @dataclass(frozen=True, slots=True)
 class SnapshotLimits:
     max_files: int = 20_000
@@ -37,6 +40,7 @@ class SnapshotLimits:
     max_tree_metadata_bytes: int = 32 * 1024 * 1024
     command_timeout_seconds: float = 60.0
 
+    # 建立物件後立即檢查欄位值是否合法，不合法就丟出錯誤
     def __post_init__(self) -> None:
         numeric = (
             self.max_files,
@@ -53,12 +57,14 @@ class SnapshotLimits:
             raise ValueError("command_timeout_seconds must be in (0, 600]")
 
 
+# 解出來的快照：暫存目錄位置，加上證明它來源的 commit／樹／封存檔指紋
 @dataclass(frozen=True, slots=True)
 class MaterializedSnapshot:
     root: Path
     metadata: SnapshotMetadata
 
 
+# Git 樹中的一個檔案：路徑、大小、是否可執行、物件 ID（之後用來核對內容）
 @dataclass(frozen=True, slots=True)
 class _TreeEntry:
     path: str
@@ -67,9 +73,12 @@ class _TreeEntry:
     object_id: str
 
 
+# 從 Git commit 建立不可變的暫存快照。
+# 只用 git archive 取得內容，完全不讀工作目錄，所以未提交或被改過的檔案不會進來。
 class SnapshotMaterializer:
     """Create a temporary tree exclusively from ``git archive <commit>``."""
 
+    # 初始化：保存設定並檢查參數
     def __init__(
         self,
         *,
@@ -82,6 +91,7 @@ class SnapshotMaterializer:
         discovered = git_executable or shutil.which("git")
         self.git_executable = str(Path(discovered).resolve()) if discovered else None
 
+    # 用 with 區塊使用：離開時（不論成功或失敗）都會把暫存目錄刪掉
     @contextmanager
     def materialize(self, repo_path: Path, revision: str) -> Iterator[MaterializedSnapshot]:
         """Yield an exact commit snapshot and remove it on every exit path.
@@ -92,6 +102,7 @@ class SnapshotMaterializer:
         consistency checks.
         """
 
+        # 先確認專案路徑與 git 都存在、版本字串沒有可疑字元
         repo = Path(repo_path).resolve(strict=True)
         if not repo.is_dir():
             raise SnapshotError("invalid_repository", f"repository is not a directory: {repo}")
@@ -104,11 +115,15 @@ class SnapshotMaterializer:
         if parent is not None:
             parent.mkdir(parents=True, exist_ok=True)
             parent = parent.resolve(strict=True)
+        # 建立暫存目錄（權限 700，只有自己能讀）
         temporary_root = Path(tempfile.mkdtemp(prefix="vulnrepair-snapshot-", dir=parent))
         workspace = temporary_root / "workspace"
         workspace.mkdir(mode=0o700)
+        # 用來在清理失敗時把訊息附加到原本的例外，不蓋掉真正的錯誤
         body_error: BaseException | None = None
         try:
+            # 流程：確認是 git 專案 → 把版本解析成確切的 commit 與樹 → 讀出樹的內容清單
+            # → git archive 打包 → 解壓並逐檔核對清單
             self._ensure_repository(git, repo)
             commit = self._resolve_object(git, repo, f"{revision}^{{commit}}", "commit")
             tree_digest = self._resolve_object(git, repo, f"{commit}^{{tree}}", "tree")
@@ -127,6 +142,7 @@ class SnapshotMaterializer:
                 archive_sha256=archive_sha256,
             )
             yield MaterializedSnapshot(root=workspace, metadata=metadata)
+        # 記下例外後原樣丟出，finally 裡才知道要不要附加清理失敗的備註
         except BaseException as exc:
             body_error = exc
             raise
@@ -141,11 +157,13 @@ class SnapshotMaterializer:
                         "cleanup_failed", f"snapshot cleanup failed: {cleanup_error}"
                     ) from cleanup_error
 
+    # 用 git rev-parse 確認這是個 git 專案
     def _ensure_repository(self, git: str, repo: Path) -> None:
         result = self._run_git(git, repo, ("rev-parse", "--git-dir"), output_limit=8_192)
         if not result.strip():
             raise SnapshotError("invalid_repository", f"not a Git repository: {repo}")
 
+    # 把任意版本（分支、tag）解析成完整的物件 ID（40 或 64 位十六進位），驗證格式後才使用
     def _resolve_object(self, git: str, repo: Path, revision: str, object_type: str) -> str:
         raw = self._run_git(
             git,
@@ -158,6 +176,8 @@ class SnapshotMaterializer:
             raise SnapshotError("invalid_object_id", f"Git returned an invalid {object_type} ID")
         return value
 
+    # 讀出該 commit 底下所有檔案的清單（git ls-tree），並逐項安全檢查：
+    # 路徑合法不重複；拒絕符號連結與子模組；只接受一般檔案；單檔與總大小不超過上限。
     def _read_tree(self, git: str, repo: Path, commit: str) -> tuple[_TreeEntry, ...]:
         raw = self._run_git(
             git,
@@ -168,6 +188,7 @@ class SnapshotMaterializer:
         entries: list[_TreeEntry] = []
         seen: set[str] = set()
         total_size = 0
+        # ls-tree 用 NUL 分隔每筆記錄；每筆格式是「模式 型別 物件ID 大小<TAB>路徑」
         for record in raw.split(b"\0"):
             if not record:
                 continue
@@ -217,12 +238,15 @@ class SnapshotMaterializer:
                 raise SnapshotError("too_many_files", "tree exceeds max_files")
         return tuple(entries)
 
+    # 解開 git archive 的 tar，並逐檔與先前的樹清單核對：
+    # 不可多出檔案、不可缺檔、大小要相符、內容的 Git 雜湊要相符。任何一項不符就整個拒絕。
     def _extract_archive(
         self,
         archive: bytes,
         workspace: Path,
         entries: tuple[_TreeEntry, ...],
     ) -> None:
+        # 樹清單轉成以路徑為鍵的對照表，用來核對 tar 內的每個成員
         expected = {entry.path: entry for entry in entries}
         extracted: set[str] = set()
         total_size = 0
@@ -233,6 +257,7 @@ class SnapshotMaterializer:
                 "invalid_archive", f"Git produced an invalid archive: {exc}"
             ) from exc
         with tar:
+            # 逐一處理 tar 成員：只接受資料夾與一般檔案
             for member in tar:
                 name = member.name.rstrip("/")
                 if not name:
@@ -264,9 +289,11 @@ class SnapshotMaterializer:
                 if source is None:
                     raise SnapshotError("invalid_archive", f"could not read archive member: {name}")
                 target.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+                # 寫檔時同時計算 Git blob 雜湊並限制大小，防止壓縮炸彈與被竄改的內容
                 _write_bounded_file(source, target, member.size, entry.object_id)
                 target.chmod(0o755 if entry.executable else 0o644)
                 extracted.add(name)
+        # 樹裡有、但 tar 裡沒出現的檔案＝封存不完整（例如 export-ignore 屬性），拒絕
         missing = set(expected) - extracted
         if missing:
             sample = sorted(missing)[0]
@@ -274,6 +301,7 @@ class SnapshotMaterializer:
                 "tree_archive_mismatch", f"archive omitted committed file: {sample}"
             )
 
+    # 在指定專案目錄執行 git，限制輸出大小與逾時
     def _run_git(
         self,
         git: str,
@@ -292,6 +320,7 @@ class SnapshotMaterializer:
         )
 
 
+# 版本字串不能是空的、太長、以 - 開頭（會被當成 git 選項）或含控制字元
 def _validate_revision(revision: str) -> None:
     if not isinstance(revision, str) or not revision or len(revision) > 256:
         raise SnapshotError(
@@ -301,6 +330,8 @@ def _validate_revision(revision: str) -> None:
         raise SnapshotError("invalid_revision", "revision contains unsafe characters")
 
 
+# 封存內路徑檢查：不可為絕對路徑、含反斜線／磁碟代號、含 . 或 ..、含控制字元、
+# Windows 不可用的名稱，也不可包含 .git
 def _validate_archive_path(path: str) -> None:
     if not path or len(path.encode("utf-8")) > 4_096:
         raise SnapshotError("unsafe_path", "archive path is empty or too long")
@@ -317,6 +348,7 @@ def _validate_archive_path(path: str) -> None:
         raise SnapshotError("vcs_metadata", f"archive contains VCS metadata: {path}")
 
 
+# 算出解壓目標路徑，並確認它真的落在工作目錄內（防止路徑逃逸）
 def _safe_destination(root: Path, name: str) -> Path:
     # Hosted Windows runners may expose TEMP through a junction or 8.3 alias.
     # Compare canonical root and target forms so a benign alias is not treated
@@ -333,6 +365,8 @@ def _safe_destination(root: Path, name: str) -> Path:
     return target
 
 
+# 把 tar 成員寫成檔案，同時：限制不超過宣告大小、計算 Git blob 雜湊（blob <大小>\0<內容>）並與預期的物件 ID 比對。
+# 用 "xb" 模式開檔，檔案已存在就失敗，避免覆蓋。
 def _write_bounded_file(
     source: IO[bytes],
     destination: Path,
@@ -370,6 +404,8 @@ def _write_bounded_file(
         )
 
 
+# 執行子程序並限制 stdout／stderr 大小與逾時；超過就殺掉程序。
+# 用兩個執行緒同時讀兩個管道，避免輸出太多把程序卡在寫入。
 def _run_bounded_process(
     argv: tuple[str, ...],
     *,
@@ -393,6 +429,7 @@ def _run_bounded_process(
     stderr = bytearray()
     exceeded: list[str] = []
 
+    # 把管道讀進緩衝區；超出上限就截斷並殺掉子程序
     def drain(stream: BinaryIO, destination: bytearray, limit: int, label: str) -> None:
         while True:
             chunk = stream.read(64 * 1024)
@@ -438,6 +475,7 @@ def _run_bounded_process(
     return bytes(stdout)
 
 
+# 給 git 的乾淨環境：忽略系統與使用者設定、不互動、不抓取遠端、不套用 replace 物件，結果與機器無關
 def _git_environment() -> dict[str, str]:
     env: dict[str, str] = {
         "GIT_CONFIG_NOSYSTEM": "1",
@@ -457,7 +495,9 @@ def _git_environment() -> dict[str, str]:
     return env
 
 
+# 刪除暫存目錄；遇到唯讀檔案（Windows 常見）就先改權限再重試
 def _remove_tree(path: Path) -> None:
+    # rmtree 的錯誤處理：遇到唯讀檔案就先改權限再刪一次
     def make_writable_and_retry(function: object, value: str, _error: object) -> None:
         target = Path(value)
         target.chmod(stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)

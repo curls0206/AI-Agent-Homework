@@ -1,3 +1,4 @@
+# 測試結果儲存（store.py）：存檔與讀回、機密遮蔽、原子發佈（要嘛完整出現、要嘛不出現）、時限、重複編號與不安全編號。
 from __future__ import annotations
 
 import asyncio
@@ -30,6 +31,7 @@ from vulnrepair.store import JsonRunStore, Redactor
 DIFF = "--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-bad\n+good\n"
 
 
+# 建立測試用的修補結果
 def result(*, run_id: str = "run-1", chosen: bool = True) -> RepairResult:
     patch = PatchCandidate(task_id="task-1", diff=DIFF, generated_by="fixture")
     command = CommandSpec(name="probe", argv=("probe", "--token", "abc123"))
@@ -88,18 +90,22 @@ def result(*, run_id: str = "run-1", chosen: bool = True) -> RepairResult:
     )
 
 
+# 結果儲存測試
 class JsonRunStoreTests(unittest.TestCase):
+    # 時限（0.05 秒）一到就丟 TimeoutError；即使寫檔動作之後才跑完，也不能讓結果遲到出現，目錄與暫存檔都不留下
     def test_deadline_never_publishes_a_late_partial_or_complete_run(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             store = JsonRunStore(root)
             original_write = store_module._atomic_write_text
 
+            # 輔助：寫 repair-result.json 時故意睡 0.2 秒，製造比時限更慢的寫入
             def delayed_manifest(path: Path, content: str) -> None:
                 if path.name == "repair-result.json":
                     time.sleep(0.2)
                 original_write(path, content)
 
+            # 輔助：執行一次存檔並檢查結果
             async def exercise() -> None:
                 loop_errors: list[dict[str, object]] = []
                 asyncio.get_running_loop().set_exception_handler(
@@ -116,20 +122,24 @@ class JsonRunStoreTests(unittest.TestCase):
             self.assertFalse((root / "run-1").exists())
             self.assertEqual([], list(root.glob(".*.staging")))
 
+    # 最後發佈的那一步是原子的、有時間上限、且不會被取消打斷
     def test_atomic_publish_is_a_bounded_non_cancellable_critical_section(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             store = JsonRunStore(root)
             original_replace = store_module.os.replace
 
+            # 輔助：讓目錄發佈變慢
             def delayed_directory_publish(source, destination) -> None:
                 if str(source).endswith(".staging"):
                     time.sleep(0.2)
                 original_replace(source, destination)
 
+            # 輔助：快速完成暫存寫入
             def fast_staged_write(path: Path, content: str) -> None:
                 path.write_text(content, encoding="utf-8")
 
+            # 輔助：執行一次存檔並檢查結果
             async def exercise() -> tuple[RepairResult, float]:
                 started = time.monotonic()
                 with (
@@ -145,6 +155,7 @@ class JsonRunStoreTests(unittest.TestCase):
             time.sleep(0.1)
             self.assertEqual([], list(root.glob(".*.staging")))
 
+    # 所有暫存檔案都寫好之後才會發佈，不會出現缺檔的結果
     def test_success_is_published_only_after_all_staged_artifacts_exist(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -152,6 +163,7 @@ class JsonRunStoreTests(unittest.TestCase):
             original_publish = store._publish
             observed = False
 
+            # 輔助：在發佈前檢查暫存內容是否齊全
             def inspect_publish(staging, run_dir, cancelled, deadline) -> None:
                 nonlocal observed
                 self.assertFalse(run_dir.exists())
@@ -168,6 +180,7 @@ class JsonRunStoreTests(unittest.TestCase):
             self.assertTrue(observed)
             self.assertTrue((root / stored.run_id / "repair-result.json").is_file())
 
+    # 結構化欄位、JSON 文字與相鄰的旗標參數裡的機密都會被遮蔽
     def test_structured_fields_json_text_and_adjacent_flags_are_redacted(self) -> None:
         redactor = Redactor()
         payload = {
@@ -185,6 +198,7 @@ class JsonRunStoreTests(unittest.TestCase):
         self.assertIn("visible", rendered)
         self.assertIn("[REDACTED]", rendered)
 
+    # 帶前綴的 JSON 與加引號的賦值裡的機密也會被遮蔽
     def test_prefixed_json_and_quoted_assignments_are_redacted(self) -> None:
         redactor = Redactor()
         messages = (
@@ -214,6 +228,7 @@ class JsonRunStoreTests(unittest.TestCase):
         self.assertIn("safe=visible", rendered)
         self.assertGreaterEqual(rendered.count("[REDACTED]"), 8)
 
+    # 存檔後讀回的內容一致，產出的檔案齊全，且機密已被遮蔽
     def test_save_load_artifacts_and_redaction(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             store = JsonRunStore(Path(temporary), sensitive_values=("extra-secret",))
@@ -257,6 +272,7 @@ class JsonRunStoreTests(unittest.TestCase):
             self.assertEqual(len(trace_rows), 1)
             self.assertEqual(trace_rows[0]["sequence"], 0)
 
+    # 執行編號重複時拒絕，而且原本的檔案完全不動
     def test_duplicate_run_id_is_rejected_without_modifying_existing_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             store = JsonRunStore(Path(temporary))
@@ -266,6 +282,7 @@ class JsonRunStoreTests(unittest.TestCase):
                 asyncio.run(store.save(result(chosen=False)))
             self.assertEqual((run_dir / "chosen.diff").read_text(encoding="utf-8"), DIFF)
 
+    # 明確要求覆寫時，覆寫是原子的，舊的選定 diff 檔會被清掉
     def test_explicit_overwrite_is_atomic_and_clears_chosen_diff(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             store = JsonRunStore(Path(temporary), allow_overwrite=True)
@@ -275,6 +292,7 @@ class JsonRunStoreTests(unittest.TestCase):
             self.assertEqual((run_dir / "chosen.diff").read_text(encoding="utf-8"), "")
             self.assertEqual(list(run_dir.glob("*.tmp")), [])
 
+    # 含 ../ 這類路徑跳脫的執行編號要拒絕，避免寫到結果目錄之外
     def test_unsafe_run_id_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             store = JsonRunStore(Path(temporary))

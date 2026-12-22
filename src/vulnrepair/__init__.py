@@ -1,5 +1,6 @@
 """Public contract surface for the vulnerability repair framework."""
 
+# 以下匯入集中列出套件對外公開的名稱，使用者可以直接 from vulnrepair import ... 取用
 from ._version import __version__
 from .adapters import InMemoryRepairMemory, PolicyCritic, StaticGenerator, StaticLocalizer
 from .codex import (
@@ -67,6 +68,7 @@ from .runners import (
 from .snapshot import SnapshotLimits, SnapshotMaterializer
 from .store import JsonRunStore
 
+# 對外公開的名稱清單
 __all__ = [
     "SCHEMA_VERSION",
     "BaselineResult",

@@ -1,3 +1,4 @@
+# 測試 Codex CLI 客戶端（codex.py）：固定的指令列、提示走 stdin、失敗時不會被當成成功、逾時與取消的清理。
 from __future__ import annotations
 
 import asyncio
@@ -34,6 +35,7 @@ index 1111111..2222222 100644
 """
 
 
+# 假的執行器：記錄收到的指令與輸入，並回傳預先設定的結果
 @dataclass
 class RecordingRunner:
     response: str = DIFF
@@ -41,6 +43,7 @@ class RecordingRunner:
     stderr: str = ""
     calls: list[tuple[CodexInvocation, str]] = field(default_factory=list)
 
+    # 記錄這次呼叫並回傳設定好的結果
     async def __call__(self, invocation: CodexInvocation, prompt: str) -> CodexProcessResult:
         self.calls.append((invocation, prompt))
         if self.returncode == 0:
@@ -48,7 +51,9 @@ class RecordingRunner:
         return CodexProcessResult(self.returncode, self.stderr)
 
 
+# Codex 客戶端的行為
 class CodexClientTests(unittest.IsolatedAsyncioTestCase):
+    # 指令是固定的參數陣列，提示內容走 stdin，不會拼進指令列
     def test_command_is_fixed_argv_with_prompt_on_stdin(self) -> None:
         output = Path.cwd().resolve() / "last-message.txt"
         argv = build_codex_argv(
@@ -69,6 +74,7 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('model_reasoning_effort="xhigh"', argv)
         self.assertEqual("-", argv[-1])
 
+    # 客戶端符合模型介面，且只讀取最後一則訊息檔
     async def test_client_satisfies_protocol_and_reads_only_last_message(self) -> None:
         runner = RecordingRunner()
         client = CodexCliClient(
@@ -95,6 +101,7 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(invocation.output_path.exists())
         self.assertEqual(invocation.cwd, invocation.output_path.parent)
 
+    # 每次呼叫的預估費用超過預算上限時，在啟動執行器之前就拒絕（連執行檔都不會去找）
     async def test_cost_is_rejected_before_runner_or_executable_lookup(self) -> None:
         runner = RecordingRunner()
         client = CodexCliClient(
@@ -112,6 +119,7 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual([], runner.calls)
 
+    # 指令回傳非 0 時，不能把輸出當成模型的回應
     async def test_nonzero_exit_is_not_mistaken_for_a_model_response(self) -> None:
         client = CodexCliClient(
             executable=sys.executable,
@@ -126,6 +134,7 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
                 max_cost_usd=1,
             )
 
+    # 空的回應或過大的回應一律視為失敗
     async def test_empty_and_oversized_responses_fail_closed(self) -> None:
         for response, limit in (("", 128), ("x" * 129, 128)):
             with self.subTest(response_size=len(response)):
@@ -142,10 +151,12 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
                         max_cost_usd=1,
                     )
 
+    # 外部取消時，要傳遞給執行器而不是被吞掉
     async def test_injected_runner_cancellation_propagates(self) -> None:
         started = asyncio.Event()
         cleaned = asyncio.Event()
 
+        # 一個會一直卡住的執行器，用來測試取消
         async def blocking_runner(invocation: CodexInvocation, prompt: str) -> CodexProcessResult:
             del invocation, prompt
             started.set()
@@ -170,6 +181,7 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
             await task
         self.assertTrue(cleaned.is_set())
 
+    # 預設執行器真的把提示經 stdin 交給子程序
     async def test_default_runner_delivers_prompt_through_stdin(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -193,6 +205,7 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual("secret prompt\nsecond line", output.read_text(encoding="utf-8"))
             self.assertNotIn("secret prompt", invocation.argv)
 
+    # 預設執行器逾時後要立即回傳，不能一直等
     async def test_default_runner_times_out_and_returns_promptly(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
@@ -212,7 +225,9 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertLess(time.monotonic() - started, 5)
 
+    # 清理動作受保護、不會被取消打斷，並且會取消管線讀取工作
     async def test_cleanup_is_shielded_and_cancels_pipe_tasks(self) -> None:
+        # 假的子程序
         class FakeProcess:
             pid = 12345
             returncode = None
@@ -220,6 +235,7 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
         waiting = asyncio.create_task(asyncio.Event().wait())
         terminated = False
 
+        # 假的終止函式，記錄是否被呼叫
         async def fake_terminate(process: object, grace_seconds: float) -> None:
             nonlocal terminated
             del process, grace_seconds
@@ -232,6 +248,7 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(terminated)
         self.assertTrue(waiting.cancelled())
 
+    # 環境變數中的 API 金鑰不會被轉給子程序
     def test_environment_does_not_forward_ambient_api_secrets(self) -> None:
         with patch.dict(
             os.environ,
@@ -243,6 +260,7 @@ class CodexClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("OPENAI_API_KEY", environment)
         self.assertEqual("C:/codex-home", environment["CODEX_HOME"])
 
+    # 設定值不合法（空的或含換行的模型名稱、不認得的推理強度、逾時為 0、費用為負、輸出上限為 0）時要被拒絕
     def test_configuration_validation(self) -> None:
         for arguments in (
             {"model_id": ""},

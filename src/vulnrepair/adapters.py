@@ -19,12 +19,14 @@ from .contracts import (
 from .patches import PatchPolicy, PatchPolicyError
 
 
+# 靜態定位器：直接回傳呼叫端給的位置（定位輔助模式），不問模型
 @dataclass(frozen=True, slots=True)
 class StaticLocalizer:
     """Return caller-provided locations without consulting a model."""
 
     locations: tuple[CodeLocation, ...]
 
+    # 依信心由高到低排序後回傳；failure_context 在靜態定位下用不到
     async def localize(self, task: VulnTask, *, failure_context: str | None = None) -> LocalizationResult:
         ordered = tuple(
             sorted(
@@ -35,12 +37,14 @@ class StaticLocalizer:
         return LocalizationResult(task_id=task.task_id, candidates=ordered)
 
 
+# 靜態產生器：把事先備好的候選透過產生器介面提供（離線展示與測試用）
 @dataclass(frozen=True, slots=True)
 class StaticGenerator:
     """Expose a fixed candidate set through the generator port."""
 
     candidates: tuple[PatchCandidate, ...]
 
+    # 只回傳屬於這個任務的候選，依 ID 排序並取前 limit 個；位置、失敗紀錄與費用都不需要
     async def generate(
         self,
         task: VulnTask,
@@ -60,6 +64,8 @@ class StaticGenerator:
         )
 
 
+# 靜態審查者：只擋下不安全或格式錯誤的 diff（用修補政策檢查）。
+# 它不判斷修補有沒有修好漏洞，拿不準的一律交給 Oracle 實際驗證。
 @dataclass(frozen=True, slots=True)
 class PolicyCritic:
     """A fail-fast deterministic critic for unsafe or malformed diffs.
@@ -70,6 +76,7 @@ class PolicyCritic:
 
     policy: PatchPolicy = PatchPolicy()
 
+    # 政策檢查不過就拒絕並附上原因代碼；通過就放行
     async def critique(self, candidate: PatchCandidate, task: VulnTask) -> CritiqueResult:
         try:
             self.policy.inspect(candidate, task.task_id)
@@ -85,6 +92,8 @@ class PolicyCritic:
         )
 
 
+# 記憶：只存在記憶體內、以任務編號分開，保持寫入順序。
+# 任務結束就消失，不會把某個任務的失敗帶到別的任務（避免洩漏）。
 @dataclass(slots=True)
 class InMemoryRepairMemory:
     """Task-local failure memory with stable insertion order."""
@@ -92,10 +101,13 @@ class InMemoryRepairMemory:
     _records: dict[str, list[FailureRecord]] = field(default_factory=dict)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
+    # 取出這個任務目前累積的失敗紀錄
     async def failures(self, task_id: str) -> tuple[FailureRecord, ...]:
         async with self._lock:
             return tuple(self._records.get(task_id, ()))
 
+    # 記錄一次驗證結果：通過的不記；失敗的記下判定、原因與 PoC 輸出前 400 字，
+    # 讓產生器下一輪看得到「攻擊為什麼還成功」。同一個候選不重複記。
     async def remember(
         self,
         task: VulnTask,

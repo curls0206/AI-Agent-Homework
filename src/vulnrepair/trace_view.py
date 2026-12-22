@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from .contracts import BaselineResult, RepairResult, StageVerdict, TraceEvent, ValidationResult
 
+# 會讓流程停止的事件，與顯示給人看的說明
 _STOP_EVENTS = {
     "budget_exhausted": "預算用盡，停止",
     "budget_violation": "模型預算違規，丟棄本輪候選並停止",
@@ -11,6 +12,8 @@ _STOP_EVENTS = {
 }
 
 
+# 把存檔的 trace 轉成 ReAct 風格的文字：每個事件對應一或兩列（Input／Action／Observation／Decision／Result），
+# 並加上序號，方便閱讀整個決策過程。
 def render_react_trace(result: RepairResult) -> str:
     """Return a human-readable trace: one numbered line per decision, tool call or observation."""
 
@@ -26,6 +29,9 @@ def render_react_trace(result: RepairResult) -> str:
     return "\n".join(lines)
 
 
+# 把一個 trace 事件轉成要顯示的列：
+#   Action = 呼叫工具（Oracle、Localizer、Generator）；Observation = 工具的結果；
+#   Decision = 協調器的決定（通過審查、選用修補、預算用完）。
 def _rows_for(
     event: TraceEvent, validations: dict[str, ValidationResult], run: RepairResult
 ) -> list[tuple[str, str]]:
@@ -82,6 +88,7 @@ def _rows_for(
     return [("Event", f"{name} {event.message}".strip())]
 
 
+# 找出第一個失敗的階段，附在說明後面，一眼就能看出為什麼被拒絕
 def _failing_stage(result: ValidationResult | BaselineResult) -> str:
     for stage in result.stages:
         if stage.verdict in (StageVerdict.FAIL, StageVerdict.TIMEOUT, StageVerdict.INFRA_ERROR):

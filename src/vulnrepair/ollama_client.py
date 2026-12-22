@@ -34,11 +34,13 @@ class OllamaModelClient:
     timeout_seconds: float = 600.0
     api_key: str = ""
 
+    # 建立物件後立即檢查欄位值是否合法，不合法就丟出錯誤
     def __post_init__(self) -> None:
         if not self.model_id:
             raise ValueError("model_id must not be empty")
         self.base_url = self.base_url.rstrip("/")
 
+    # 把同步的 HTTP 呼叫丟到執行緒裡執行，避免卡住事件迴圈；Ollama 在本地執行，沒有費用，所以忽略費用上限
     async def complete(
         self,
         prompt: str,
@@ -50,7 +52,9 @@ class OllamaModelClient:
         del max_cost_usd  # Ollama carries no per-call billing
         return await asyncio.to_thread(self._call_api, prompt, temperature, max_tokens)
 
+    # 原始 diff 版本（ollama）：要求模型直接輸出 diff，再用 _extract_diff 取出並修正 hunk 標頭與 context 行
     def _call_api(self, prompt: str, temperature: float, max_tokens: int) -> ModelResponse:
+        # 請求內容（第一個客戶端）：system 提示規定輸出格式，user 提示是完整的修補說明；stream=False 一次拿回全部
         payload = {
             "model": self.model_id,
             "messages": [
@@ -81,6 +85,7 @@ class OllamaModelClient:
                 "num_predict": max_tokens,
             },
         }
+        # 組成 HTTP 請求；有 API 金鑰才加 Authorization 標頭（用 SSH 隧道時由隧道負責驗證）
         body = json.dumps(payload).encode()
         headers: dict[str, str] = {"Content-Type": "application/json"}
         if self.api_key:
@@ -91,6 +96,7 @@ class OllamaModelClient:
             headers=headers,
             method="POST",
         )
+        # 計時並送出請求；連不上伺服器就轉成 ConnectionError，讓上層當作提供者錯誤
         t0 = time.monotonic()
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
@@ -106,6 +112,7 @@ class OllamaModelClient:
 
         # Parse the numbered source listing from the prompt so we can validate
         # and correct context lines in the model's diff.
+        # 從 prompt 解析出行號清單，用來把模型 diff 裡的 context 行校正成真實原文
         source_lines = _parse_source_context(prompt)
         text = _extract_diff(raw_text, source_lines)
 
@@ -224,6 +231,7 @@ def _find_hunk_start(
     return approximate_start
 
 
+# 偵測模型塞進來的「# no change」之類佔位註解
 _NO_CHANGE_RE = re.compile(r"#\s*no.?change", re.IGNORECASE)
 
 
@@ -582,11 +590,13 @@ class OllamaReplacementClient:
     timeout_seconds: float = 600.0
     api_key: str = ""
 
+    # 建立物件後立即檢查欄位值是否合法，不合法就丟出錯誤
     def __post_init__(self) -> None:
         if not self.model_id:
             raise ValueError("model_id must not be empty")
         self.base_url = self.base_url.rstrip("/")
 
+    # 同上：同步請求丟到執行緒（Before 客戶端）
     async def complete(
         self,
         prompt: str,
@@ -598,10 +608,14 @@ class OllamaReplacementClient:
         del max_cost_usd
         return await asyncio.to_thread(self._call_api, prompt, temperature, max_tokens)
 
+    # 單行取代版本（ollama-replacement，也就是 Before）：
+    # 要求模型回傳 {changes:[{old_stripped,new_stripped}]}，由本程式依內容找到原始行並用 difflib 風格自己組出 diff，
+    # 避免小模型亂寫 context 行。
     def _call_api(self, prompt: str, temperature: float, max_tokens: int) -> ModelResponse:
         source_lines = _parse_source_context(prompt)
         file_path = _extract_file_path_from_prompt(prompt)
         func_range = _extract_func_range_from_prompt(prompt)
+        # 只把函式本體（前後各 3 行）給模型看，範圍與 After 版本相同，兩邊比較才公平
         narrow_ctx = _build_narrow_context(source_lines, func_range)
 
         inner_prompt = _build_rewrite_inner_prompt(prompt, narrow_ctx)
@@ -632,6 +646,7 @@ class OllamaReplacementClient:
             ],
             "stream": False,
             "think": False,  # disable Qwen3 thinking mode at top level (ignored by other models)
+            # format=json 讓 Ollama 強制輸出合法 JSON
             "format": "json",
             "options": {
                 "temperature": temperature,
@@ -661,6 +676,7 @@ class OllamaReplacementClient:
         data = json.loads(raw)
         raw_text: str = data["message"]["content"]
 
+        # 把模型回的逐行修改轉成 unified diff
         diff = _construct_diff_from_changes_json(
             raw_text, file_path, source_lines, func_range
         )
@@ -677,15 +693,18 @@ class OllamaReplacementClient:
 
 # ── Replacement client helpers ────────────────────────────────────────────────
 
+# 從 prompt 中取出漏洞檔案路徑與行範圍的正規表示式
 _FILE_PATH_RE = re.compile(r"^Vulnerable file:\s*(.+)$", re.MULTILINE)
 _FUNC_RANGE_RE = re.compile(r"^Vulnerable lines:\s*(\d+)[–\-](\d+)", re.MULTILINE)
 
 
+# 從 prompt 取出檔案路徑；找不到給預設值（之後定位不到會被拒絕）
 def _extract_file_path_from_prompt(prompt: str) -> str:
     m = _FILE_PATH_RE.search(prompt)
     return m.group(1).strip() if m else "unknown/file.py"
 
 
+# 從 prompt 取出漏洞函式的行範圍；找不到就視為整個檔案
 def _extract_func_range_from_prompt(prompt: str) -> tuple[int, int]:
     m = _FUNC_RANGE_RE.search(prompt)
     if m:
@@ -723,6 +742,7 @@ def _extract_previous_rejections(full_prompt: str) -> str:
     return "\n".join(lines).strip()
 
 
+# 組出單行取代格式的使用者提示：CVE／CWE／描述、函式程式碼、先前被拒絕的做法
 def _build_rewrite_inner_prompt(full_prompt: str, narrow_ctx: str) -> str:
     cve_line = ""
     for line in full_prompt.splitlines():
@@ -779,6 +799,7 @@ def _find_line_in_source(
     return None
 
 
+# 特殊標記：代表「刪除這一行」（不能用 None，因為 None 可能是正常的資料）
 _DELETE_SENTINEL = object()  # marker for "delete this line"
 
 

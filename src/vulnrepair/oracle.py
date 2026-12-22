@@ -1,3 +1,12 @@
+# 驗證 Oracle：決定一個候選修補「真的修好了沒有」的核心。
+#
+# 流程（每個候選都在兩個全新的工作區各跑一次）：
+#   1. 基準線：在未修補的程式碼上，建置與測試要通過，PoC 要能打成功（漏洞確實存在）。
+#   2. 候選：套用修補 → 建置 → 回歸測試 → PoC 必須被擋下。
+#   3. 比對基準線與候選的 PoC 結果（差異驗證），才能判定 verified_fix。
+#
+# 設計原則是「失敗即關閉」：任何一步不確定（環境壞掉、證據缺失、格式不對），
+# 結果就是 inconclusive 或 infra_error，絕不會被當成成功。
 from __future__ import annotations
 
 import hashlib
@@ -25,9 +34,11 @@ from .patches import PatchApplyError, PatchPolicy, PatchPolicyError
 from .ports import CommandRunnerProtocol
 from .snapshot import SnapshotMaterializer
 
+# PoC／掃描器回報的證據 JSON 的版本號，不符就視為證據無效
 EVIDENCE_SCHEMA_VERSION = "1.0"
 
 
+# 建置與測試階段的「關卡」結果，數字越大越嚴重；用 max() 就能取多個階段中最嚴重的那個
 class _Gate(IntEnum):
     OK = 0
     INCONCLUSIVE = 1
@@ -35,6 +46,7 @@ class _Gate(IntEnum):
     INFRA_ERROR = 3
 
 
+# 把任何值安全轉成字串（bytes 用 replace 模式解碼，避免亂碼造成例外）
 def _text(value: Any) -> str:
     if value is None:
         return ""
@@ -43,6 +55,7 @@ def _text(value: Any) -> str:
     return str(value)
 
 
+# 把值轉成指定的 Enum；轉不了就用備用值（例如執行器回傳了未知的判定 → 當作 infra_error）
 def _enum_value(enum_type: type[Any], value: Any, fallback: Any) -> Any:
     if isinstance(value, enum_type):
         return value
@@ -52,6 +65,7 @@ def _enum_value(enum_type: type[Any], value: Any, fallback: Any) -> Any:
         return fallback
 
 
+# 建立一個階段結果（StageResult）的簡寫
 def _stage(
     name: str,
     verdict: StageVerdict,
@@ -73,6 +87,7 @@ def _stage(
     )
 
 
+# 建立「略過」的階段結果；安全結果標記為不可用，避免被誤認為通過
 def _skipped(name: str, reason_code: str) -> StageResult:
     return _stage(
         name,
@@ -82,35 +97,44 @@ def _skipped(name: str, reason_code: str) -> StageResult:
     )
 
 
+# 階段失敗是不是環境問題（逾時或基礎設施錯誤），而不是修補本身的問題
 def _is_infrastructure(stage: StageResult) -> bool:
     return stage.verdict in (StageVerdict.INFRA_ERROR, StageVerdict.TIMEOUT)
 
 
+# 取出階段的標準輸出（PoC 的證據 JSON 就在這裡）
 def _stdout(stage: StageResult) -> str:
     if stage.command_result is None:
         return ""
     return stage.command_result.stdout
 
 
+# 取出階段的結束碼
 def _returncode(stage: StageResult) -> int | None:
     if stage.command_result is None:
         return None
     return stage.command_result.returncode
 
 
+# 指令是否必須成功（預設是）
 def _command_required(spec: CommandSpec | None) -> bool:
     return bool(spec is not None and getattr(spec, "required", True))
 
 
+# 兩次取得的快照指紋必須相同且不為空，證明驗證期間原始碼沒有被換掉
 def _snapshot_matches(left: Any, right: Any) -> bool:
     return left is not None and right is not None and left == right
 
 
+# 驗證計畫的 SHA-256 標記，寫進基準線；候選驗證時用它確認「基準線與候選用的是同一份計畫」
 def _plan_marker(plan: ValidationPlan) -> str:
     digest = hashlib.sha256(plan.to_json(indent=None).encode("utf-8")).hexdigest()
     return f"validation-plan-sha256:{digest}"
 
 
+# 失敗即關閉的驗證管線。
+# 指令執行器由外部注入：正式環境是加固的 Podman 容器，測試時可以是離線的假執行器。
+# 快照取得與套用修補交給安全層；Oracle 負責順序、證據解析、差異比對與最終判定。
 class VerificationOracle:
     """Fail-closed verification pipeline.
 
@@ -120,6 +144,7 @@ class VerificationOracle:
     evidence parsing, differential comparison, and final verdict semantics.
     """
 
+    # 初始化：保存設定並檢查參數
     def __init__(
         self,
         runner: CommandRunnerProtocol,
@@ -127,14 +152,19 @@ class VerificationOracle:
         snapshot_materializer: SnapshotMaterializer | None = None,
         patch_policy: PatchPolicy | None = None,
     ) -> None:
+        # 執行器、快照產生器、修補政策都可注入，方便測試
         self._runner = runner
         self._snapshots = snapshot_materializer or SnapshotMaterializer()
         self._patches = patch_policy or PatchPolicy()
 
+    # 建立基準線：在乾淨的原始碼上確認
+    #   (1) 受信任的 PoC 資產沒被動過，(2) 建置與回歸測試能通過，(3) PoC 真的能打成功。
+    # 三者都成立基準線才算 usable；否則後面的候選驗證一律不執行。
     async def prepare_baseline(self, task: VulnTask, plan: ValidationPlan) -> BaselineResult:
         stages: list[StageResult] = []
         snapshot = None
 
+        # 第一步：檢查 PoC 資產的完整性（指紋要和計畫一致）。壞了就整個基準線作廢
         harness_stage = self._check_harness("baseline.harness.initial", task, plan)
         stages.append(harness_stage)
         if harness_stage.verdict is StageVerdict.INFRA_ERROR:
@@ -154,6 +184,7 @@ class VerificationOracle:
             )
 
         try:
+            # 第一個工作區：只用來建置與跑回歸測試
             with self._snapshots.materialize(Path(task.repo_path), task.base_ref) as materialized:
                 snapshot = materialized.metadata
                 stages.append(
@@ -164,6 +195,7 @@ class VerificationOracle:
                         artifacts=(_plan_marker(plan),),
                     )
                 )
+                # 建置（任一必要指令失敗就停止，測試會被標記為 blocked_by_build）
                 build_stages, build_gate = await self._run_sequence(
                     "baseline.build", plan.build_commands, materialized.root
                 )
@@ -182,6 +214,7 @@ class VerificationOracle:
                             "blocked_by_build",
                         )
                     )
+        # 取得快照失敗屬於環境問題，記為 infra_error 而不是修補失敗
         except Exception as exc:
             stages.append(
                 _stage(
@@ -200,6 +233,7 @@ class VerificationOracle:
                 summary="baseline snapshot could not be materialized",
             )
 
+        # 建置或測試沒過：基準線不可用，不去跑 PoC
         build_test_gate = max(build_gate, test_gate)
         if build_test_gate is not _Gate.OK:
             stages.extend(self._skip_security("baseline", plan, "build_or_tests_failed"))
@@ -212,7 +246,9 @@ class VerificationOracle:
             )
 
         try:
+            # 第二個全新的工作區：只跑 PoC。與建置分開，PoC 與測試才不會互相污染
             with self._snapshots.materialize(Path(task.repo_path), task.base_ref) as materialized:
+                # 兩個工作區必須來自同一個快照，否則基準線的證據不能互相對照
                 if not _snapshot_matches(snapshot, materialized.metadata):
                     stages.append(
                         _stage(
@@ -238,6 +274,7 @@ class VerificationOracle:
                         "snapshot_materialized",
                     )
                 )
+                # 跑 PoC 前再檢查一次資產完整性，防止兩步之間被改動
                 harness_stage = self._check_harness("baseline.harness.security", task, plan)
                 stages.append(harness_stage)
                 if harness_stage.verdict is StageVerdict.INFRA_ERROR:
@@ -249,6 +286,7 @@ class VerificationOracle:
                         usable=False,
                         summary="trusted validation harness changed before security validation",
                     )
+                # 在未修補的程式碼上跑 PoC（預期要成功打到漏洞）
                 security_stages = await self._run_security("baseline", plan, materialized.root)
                 stages.extend(security_stages)
         except Exception as exc:
@@ -269,6 +307,7 @@ class VerificationOracle:
                 summary="baseline security workspace could not be materialized",
             )
 
+        # PoC 能重現漏洞才算基準線可用
         usable, summary = self._baseline_security_usable(plan, security_stages)
         return BaselineResult(
             task_id=task.task_id,
@@ -278,6 +317,8 @@ class VerificationOracle:
             summary=summary,
         )
 
+    # 驗證一個候選修補，回傳 ValidationResult。
+    # 順序：檢查基準線 → 新工作區套用修補並建置、跑測試 → 另一個新工作區套用修補並跑 PoC → 與基準線比對。
     async def validate(
         self,
         candidate: PatchCandidate,
@@ -301,6 +342,7 @@ class VerificationOracle:
                 "baseline belongs to another task",
             )
 
+        # 基準線與這次驗證必須使用同一份驗證計畫，否則比較沒有意義
         expected_plan_marker = _plan_marker(plan)
         if not any(expected_plan_marker in stage.artifacts for stage in baseline.stages):
             stages.append(
@@ -318,6 +360,7 @@ class VerificationOracle:
                 snapshot=baseline.snapshot,
             )
 
+        # 基準線不可用就不執行候選（沒有「修補前確實有漏洞」的證據，就無從說修補有效）
         if not baseline.usable:
             baseline_infra = any(_is_infrastructure(item) for item in baseline.stages)
             verdict = OverallVerdict.INFRA_ERROR if baseline_infra else OverallVerdict.INCONCLUSIVE
@@ -337,6 +380,7 @@ class VerificationOracle:
             )
 
         stages.append(_stage("candidate.baseline", StageVerdict.PASS, "baseline_usable"))
+        # 候選驗證前再檢查一次 PoC 資產
         harness_stage = self._check_harness("candidate.harness.initial", task, plan)
         stages.append(harness_stage)
         if harness_stage.verdict is StageVerdict.INFRA_ERROR:
@@ -356,6 +400,7 @@ class VerificationOracle:
             )
 
         try:
+            # 候選的建置工作區：全新的快照，套用修補後建置並跑回歸測試
             with self._snapshots.materialize(Path(task.repo_path), task.base_ref) as materialized:
                 if not _snapshot_matches(baseline.snapshot, materialized.metadata):
                     stages.append(
@@ -379,6 +424,7 @@ class VerificationOracle:
                         "snapshot_materialized",
                     )
                 )
+                # 套用修補：違反政策（改測試檔、路徑不安全）或套不上都算 rejected；環境問題才算 infra_error
                 apply_stage = self._apply_patch(
                     "candidate.patch.build", candidate, task, materialized.root
                 )
@@ -429,6 +475,7 @@ class VerificationOracle:
                 snapshot=baseline.snapshot,
             )
 
+        # 建置或回歸測試沒過：候選被拒絕，不必再跑 PoC（省時間）
         build_test_gate = max(build_gate, test_gate)
         if build_test_gate is not _Gate.OK:
             verdict = self._overall_for_gate(build_test_gate)
@@ -441,6 +488,7 @@ class VerificationOracle:
             )
 
         try:
+            # 候選的安全工作區：另一個全新快照，修補後只跑 PoC
             with self._snapshots.materialize(Path(task.repo_path), task.base_ref) as materialized:
                 if not _snapshot_matches(baseline.snapshot, materialized.metadata):
                     stages.append(
@@ -489,6 +537,7 @@ class VerificationOracle:
                         "trusted validation harness changed before security validation",
                         snapshot=baseline.snapshot,
                     )
+                # 在修補後的程式碼上跑 PoC（預期要被擋下）
                 security_stages = await self._run_security("candidate", plan, materialized.root)
                 stages.extend(security_stages)
         except Exception as exc:
@@ -508,6 +557,7 @@ class VerificationOracle:
                 snapshot=baseline.snapshot,
             )
 
+        # 差異驗證：比對基準線與修補後的 PoC 結果，決定最終判定
         overall, summary = self._candidate_security_verdict(plan, baseline.stages, security_stages)
         return self._validation(
             candidate,
@@ -517,6 +567,8 @@ class VerificationOracle:
             snapshot=baseline.snapshot,
         )
 
+    # 依序執行一組指令；遇到必要指令失敗就停止，後面的標記為略過。
+    # 回傳各階段結果，以及這一組中最嚴重的關卡。
     async def _run_sequence(
         self,
         prefix: str,
@@ -543,6 +595,7 @@ class VerificationOracle:
             halted = True
         return stages, gate
 
+    # 確認 PoC／掃描器資產沒有被改過（指紋比對）。沒設定資產就略過，不算錯誤
     def _check_harness(
         self,
         stage_name: str,
@@ -576,6 +629,9 @@ class VerificationOracle:
             artifacts=(f"harness-sha256:{observed}",),
         )
 
+    # 執行單一指令並把各種失敗歸類：
+    # 逾時 → timeout；找不到執行檔或例外 → infra_error；回傳型別不對 → infra_error。
+    # 另有一道保險：宣稱 PASS 卻帶非零結束碼的結果視為不一致，一律當作 infra_error。
     async def _execute(self, name: str, spec: CommandSpec, workspace: Path) -> StageResult:
         try:
             runner_result: object = await self._runner.run(spec, workspace)
@@ -629,6 +685,7 @@ class VerificationOracle:
             command_result=result,
         )
 
+    # 跑安全驗證：PoC 與掃描器，沒設定的就略過
     async def _run_security(
         self, phase: str, plan: ValidationPlan, workspace: Path
     ) -> list[StageResult]:
@@ -652,6 +709,10 @@ class VerificationOracle:
             )
         return stages
 
+    # 執行 PoC 並解讀它輸出的證據 JSON。
+    # 基準線階段：結果要是 vulnerable（漏洞可重現）才算通過；
+    # 候選階段：結果要是 blocked 或 clean（攻擊被擋下）才算通過。
+    # 證據格式錯誤或回報 harness_error 一律視為環境問題。
     async def _run_poc(
         self,
         name: str,
@@ -704,6 +765,8 @@ class VerificationOracle:
             security_outcome=outcome,
         )
 
+    # 執行掃描器並檢查目標發現（finding）是否還存在：
+    # 基準線要看得到，修補後要消失才算通過。
     async def _run_scanner(
         self,
         name: str,
@@ -764,6 +827,7 @@ class VerificationOracle:
             security_outcome=outcome,
         )
 
+    # 解析 PoC／掃描器的 JSON 證據，並檢查版本號與 harness_ok 旗標（證據產生者自己要回報運作正常）
     @staticmethod
     def _parse_evidence(stdout: str) -> dict[str, Any]:
         value = json.loads(stdout)
@@ -775,6 +839,7 @@ class VerificationOracle:
             raise ValueError("harness did not report healthy execution")
         return value
 
+    # PoC 行程本身必須正常結束（結束碼 0），否則就是資產出問題，不是漏洞有沒有被修掉
     @staticmethod
     def _security_process_stage(process: StageResult) -> StageResult:
         if process.verdict is StageVerdict.PASS and _returncode(process) in (None, 0):
@@ -791,6 +856,8 @@ class VerificationOracle:
             security_outcome=SecurityOutcome.HARNESS_ERROR,
         )
 
+    # 套用候選修補並把錯誤分類：政策違規與套用失敗是候選的問題（fail）；
+    # git 不存在、工作區無效、逾時屬於環境問題（infra_error）。
     def _apply_patch(
         self,
         name: str,
@@ -831,6 +898,8 @@ class VerificationOracle:
                 message=_text(exc),
             )
 
+    # 判斷基準線的安全訊號是否成立：每個必要的安全指令（PoC／掃描器）都必須通過，
+    # 至少要有一個必要訊號，否則不可用。
     @staticmethod
     def _baseline_security_usable(
         plan: ValidationPlan, stages: Sequence[StageResult]
@@ -854,6 +923,12 @@ class VerificationOracle:
             return False, "no required baseline security signal is configured"
         return True, "baseline vulnerability evidence established"
 
+    # 差異驗證的最終判定。規則（由嚴到寬）：
+    #   - 修補後攻擊或發現仍然存在 → rejected。
+    #   - 缺基準線或缺修補後的證據、證據不明 → inconclusive。
+    #   - 安全資產失效 → infra_error。
+    #   - 所有必要訊號都從「有漏洞」變成「沒有漏洞」→ verified_fix。
+    # 沒有任何必要訊號時一律 inconclusive，不會預設成功。
     @staticmethod
     def _candidate_security_verdict(
         plan: ValidationPlan,
@@ -900,12 +975,14 @@ class VerificationOracle:
             return OverallVerdict.INCONCLUSIVE, "not every required security signal passed"
         return OverallVerdict.VERIFIED_FIX, "required differential security evidence passed"
 
+    # 把一組指令全部標為略過（例如建置失敗後，測試就不跑了）
     @staticmethod
     def _skip_sequence(prefix: str, specs: Sequence[CommandSpec], reason: str) -> list[StageResult]:
         if not specs:
             return [_skipped(prefix, reason)]
         return [_skipped(f"{prefix}.{index}", reason) for index, _ in enumerate(specs)]
 
+    # 把 PoC 與掃描器標為略過
     @staticmethod
     def _skip_security(phase: str, plan: ValidationPlan, reason: str) -> list[StageResult]:
         return [
@@ -913,6 +990,7 @@ class VerificationOracle:
             _skipped(f"{phase}.scanner", reason),
         ]
 
+    # 把單一階段的結果對應成關卡等級
     @staticmethod
     def _gate_for_stage(stage: StageResult) -> _Gate:
         if stage.verdict is StageVerdict.PASS:
@@ -923,6 +1001,7 @@ class VerificationOracle:
             return _Gate.INCONCLUSIVE
         return _Gate.REJECTED
 
+    # 把關卡等級對應成最終判定
     @staticmethod
     def _overall_for_gate(gate: _Gate) -> OverallVerdict:
         if gate is _Gate.INFRA_ERROR:
@@ -931,6 +1010,7 @@ class VerificationOracle:
             return OverallVerdict.REJECTED
         return OverallVerdict.INCONCLUSIVE
 
+    # 複製一個階段結果並換掉判定、原因與安全結果（資料契約不可變，只能建立新物件）
     @staticmethod
     def _replace_stage(
         original: StageResult,
@@ -950,11 +1030,13 @@ class VerificationOracle:
             artifacts=original.artifacts,
         )
 
+    # 把新的錯誤訊息接在既有訊息後面
     @staticmethod
     def _join_error(existing: str, error: Exception) -> str:
         detail = _text(error)
         return f"{existing}\n{detail}".strip()
 
+    # 組成 ValidationResult 的簡寫
     @staticmethod
     def _validation(
         candidate: PatchCandidate,

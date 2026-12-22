@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "cjose-cve-2026-53938",
+    "cve_id": "CVE-2026-53938",
+    "cwe_id": "CWE-122",
+    "description": "cjose before 0.6.2.5: the function _cjose_jwe_decrypt_ek_aes_kw() in src/jwe.c passes the attacker-controlled encrypted_key length from a compact JWE directly to OpenSSL's AES_unwrap_key() without first verifying that the length is consistent with the expected CEK size. Per RFC 3394, AES_unwrap_key() writes (encrypted_key_len - 8) bytes into the output buffer jwe->cek, which is a heap allocation of exactly cek_len bytes (16 bytes for A128KW). An attacker who supplies a JWE whose encrypted_key segment is larger than (cek_len + 8) bytes causes AES_unwrap_key() to write past the end of the jwe->cek buffer, corrupting adjacent heap memory. The attack surface is any application that calls cjose_jwe_decrypt() with an AES-KW key (alg: A128KW, A192KW, or A256KW) on attacker-supplied input without first authenticating the caller — a common pattern in OIDC and OAuth 2.0 middleware.",
+    "repo_path": "<filled at run time>",
+    "language": "c",
+    "affected_versions": "< 0.6.2.5 (tag v0.6.2.4, commit 8d94c3a)",
+    "base_ref": "HEAD"
+  },
+  "locations": [
+    {
+      "schema_version": "1.0",
+      "file_path": "src/jwe.c",
+      "function_name": "_cjose_jwe_decrypt_ek_aes_kw",
+      "start_line": 566,
+      "end_line": 605,
+      "confidence": 1.0,
+      "rationale": "The encrypted_key blob length (jwe->part[1].raw_len) flows from the caller-supplied compact JWE directly into AES_unwrap_key()'s ekl parameter at line 595 without its size being checked first. The attack path is: unauthenticated import of compact JWE (cjose_jwe_import succeeds — parsing accepts any segment length) followed by decrypt (cjose_jwe_decrypt triggers the AES Key Unwrap), which can write past the end of jwe->cek."
+    }
+  ],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "configure",
+        "argv": [
+          "sh",
+          "-c",
+          "sh ./configure CFLAGS='-g -O0 -fsanitize=address,undefined -Wno-error' LDFLAGS=-fsanitize=address,undefined && find /workspace -type l | while read -r l; do t=$(readlink -f \"$l\"); if [ -f \"$t\" ]; then cp --remove-destination \"$t\" \"$l\"; else rm \"$l\"; fi; done"
+        ],
+        "timeout_seconds": 300
+      },
+      {
+        "schema_version": "1.0",
+        "name": "make",
+        "argv": [
+          "sh",
+          "-c",
+          "make -C /workspace/src -j2 ACLOCAL=true AUTOMAKE=true AUTOCONF=true AUTOHEADER=true && find /workspace -type l | while read -r l; do t=$(readlink -f \"$l\"); if [ -f \"$t\" ]; then cp --remove-destination \"$t\" \"$l\"; else rm \"$l\"; fi; done"
+        ],
+        "timeout_seconds": 600
+      }
+    ],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python3",
+          "-m",
+          "pytest",
+          "/harness/test_regression_cve_2026_53938.py",
+          "-v",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider"
+        ],
+        "timeout_seconds": 120
+      }
+    ],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "cjose-aes-kw-overflow-poc",
+      "argv": [
+        "python3",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 900
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 6,
+    "max_candidates": 8,
+    "max_validations": 8,
+    "max_model_calls": 40,
+    "max_cost_usd": 15.0,
+    "max_elapsed_seconds": 7200.0,
+    "batch_size": 2
+  }
+}

@@ -1,3 +1,5 @@
+# 整合測試（需要 Podman）：確認沙箱真的有隔離——非 root、唯讀根目錄、無網路、資源限制、輸出有上限、逾時會移除容器，
+# 以及完整的 Oracle 流程能在 Podman 內跑完。
 from __future__ import annotations
 
 import asyncio
@@ -29,8 +31,10 @@ from vulnrepair.runners import DockerLimits, PodmanCommandRunner, RunnerLimits
 IMAGE = os.environ.get("VULNREPAIR_PODMAN_IMAGE")
 
 
+# Podman 沙箱隔離測試
 @unittest.skipUnless(IMAGE, "Podman isolation gate supplies VULNREPAIR_PODMAN_IMAGE")
 class PodmanIsolationIntegrationTests(unittest.TestCase):
+    # 建立 Podman 執行器：輸出上限 1KB、最多 32 個行程、記憶體 64MB、0.5 個 CPU，工作目錄用暫存資料夾
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
         self.workspace = Path(self.temporary.name) / "workspace"
@@ -46,9 +50,11 @@ class PodmanIsolationIntegrationTests(unittest.TestCase):
             ),
         )
 
+    # 清除暫存目錄
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    # 輔助：在沙箱容器裡執行一個指令並回傳結果
     def run_command(self, name: str, code: str, timeout: float = 10):
         return asyncio.run(
             self.runner.run(
@@ -61,6 +67,7 @@ class PodmanIsolationIntegrationTests(unittest.TestCase):
             )
         )
 
+    # 以非 root 使用者執行、根目錄唯讀、只有工作目錄可寫
     def test_non_root_read_only_root_and_writable_workspace(self) -> None:
         code = (
             "import os, pathlib; "
@@ -74,6 +81,7 @@ class PodmanIsolationIntegrationTests(unittest.TestCase):
         self.assertIs(result.verdict, StageVerdict.PASS, result.stderr)
         self.assertEqual("ok", (self.workspace / "artifact.txt").read_text(encoding="utf-8"))
 
+    # 容器內沒有網路，連外會失敗
     def test_network_is_disabled(self) -> None:
         code = (
             "import socket; s=socket.socket(); s.settimeout(0.5); "
@@ -82,6 +90,7 @@ class PodmanIsolationIntegrationTests(unittest.TestCase):
         result = self.run_command("network-none", code)
         self.assertIs(result.verdict, StageVerdict.PASS, result.stderr)
 
+    # 記憶體、行程數與 CPU 的限制確實生效（從容器內能看到）
     def test_cgroup_limits_are_visible(self) -> None:
         code = (
             "from pathlib import Path; "
@@ -100,12 +109,14 @@ class PodmanIsolationIntegrationTests(unittest.TestCase):
         result = self.run_command("resource-limits", code)
         self.assertIs(result.verdict, StageVerdict.PASS, result.stderr)
 
+    # 輸出量超過上限會被截斷，不會把記憶體吃光
     def test_output_is_bounded(self) -> None:
         result = self.run_command("output-cap", "print('x' * 100000)")
         self.assertIs(result.verdict, StageVerdict.PASS)
         self.assertTrue(result.truncated)
         self.assertLessEqual(len(result.stdout.encode("utf-8")), 1_024)
 
+    # 逾時之後容器會被強制移除，不留殘骸
     def test_timeout_removes_container(self) -> None:
         result = self.run_command("timeout-cleanup", "import time; time.sleep(30)", timeout=0.2)
         self.assertIs(result.verdict, StageVerdict.TIMEOUT)
@@ -118,6 +129,7 @@ class PodmanIsolationIntegrationTests(unittest.TestCase):
         )
         self.assertEqual("", remaining.stdout.strip())
 
+    # 完整的 Oracle 流程（基準線、建置、測試、PoC）在 Podman 內順利完成
     def test_full_oracle_flow_runs_inside_podman(self) -> None:
         with demo_scenario(Path(self.temporary.name)) as scenario:
             runner = PodmanCommandRunner(

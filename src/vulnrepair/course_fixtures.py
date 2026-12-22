@@ -23,6 +23,8 @@ from .contracts import (
 from .demo import _initialize_git
 from .harness import compute_harness_digest
 
+# PoC 的共用樣板：匯入受測的 app 模組，把各案例專屬的攻擊程式（__PROBE__）塞進來。
+# 匯入失敗代表資產環境有問題，回報 harness_error，而不是當成修補成功。
 _POC_TEMPLATE = '''from __future__ import annotations
 
 import json
@@ -47,6 +49,7 @@ __PROBE__
 '''
 
 
+# 一個測試用漏洞專案的規格：名稱、CWE、描述、檔案內容、PoC 探針與位置提示（只說明漏洞在哪裡，不說怎麼修）
 @dataclass(frozen=True, slots=True)
 class FixtureSpec:
     name: str
@@ -57,6 +60,8 @@ class FixtureSpec:
     location: CodeLocation
 
 
+# 以下四個是第一批有漏洞的小程式：XSS（輸出沒跳脫）、路徑穿越（直接拼檔名）、
+# SQL 注入（字串拼接查詢）、命令注入（shell=True 拼接指令）
 _XSS_APP = '''def render_name(name: str) -> str:
     return f"<p>{name}</p>"
 '''
@@ -90,6 +95,8 @@ def check_host(host: str) -> str:
     return result.stdout
 '''
 
+# 所有測試專案的對照表，key 是案例名稱（cwe79、cwe22…）。
+# 每項包含有漏洞的程式、正常行為的回歸測試、PoC 的攻擊探針與漏洞位置。
 FIXTURES: dict[str, FixtureSpec] = {
     "cwe79": FixtureSpec(
         name="cwe79",
@@ -224,11 +231,14 @@ FIXTURES: dict[str, FixtureSpec] = {
 }
 
 
+# 用函式名稱算出行範圍：從 first 函式開頭，到 last 函式（預設同一個）結尾，去掉尾端空行。
+# 這樣位置提示會跟著程式碼自動更新，不用手算行號。
 def _span(app: str, first: str, last: str | None = None) -> tuple[int, int]:
     """1-based line range from ``def first`` to the end of ``def last`` (default: ``first``)."""
 
     lines = app.splitlines()
 
+    # 找到 def name( 開頭的那一行（1-based）
     def find(name: str) -> int:
         return next(n for n, text in enumerate(lines, 1) if text.startswith(f"def {name}("))
 
@@ -244,10 +254,13 @@ def _span(app: str, first: str, last: str | None = None) -> tuple[int, int]:
     return start, end
 
 
+# 以下是作業 3 的案例：有漏洞的敘述都寫成跨多行（像格式化工具或人會拆的樣子），
+# 部分修補需要加整段程式（多一個檢查、一個新函式或匯入），用來區分「單行取代」與「區塊修改」兩種工具。
 # Assignment 3 cases. Every vulnerable statement is written the way a formatter or a person
 # would split it over several lines, and several fixes need a whole block (an extra check,
 # a second function, a new import). Imports sit within three lines of the function.
 
+# eval 執行任意運算式（CWE-95 程式碼注入）
 _EVAL_APP = '''def calculate(expression: str) -> int:
     """Evaluate a small arithmetic expression such as '2 + 3 * 4'."""
     value = eval(
@@ -256,6 +269,7 @@ _EVAL_APP = '''def calculate(expression: str) -> int:
     return value
 '''
 
+# 用 MD5 雜湊密碼（CWE-327 弱雜湊）
 _PASSWORD_APP = '''import hashlib
 
 
@@ -270,6 +284,7 @@ def verify_password(password: str, stored: str) -> bool:
     return hash_password(password) == stored
 '''
 
+# 日誌直接拼接使用者輸入，可偽造日誌行（CWE-117 日誌注入）
 _LOG_APP = '''def format_login_event(username: str, ip: str) -> str:
     return (
         "login attempt user="
@@ -279,6 +294,7 @@ _LOG_APP = '''def format_login_event(username: str, ip: str) -> str:
     )
 '''
 
+# 重新導向目標沒檢查（CWE-601 開放式重新導向）
 _REDIRECT_APP = '''def redirect_target(next_url: str, default: str = "/home") -> str:
     target = next_url.strip()
     if not target:
@@ -286,6 +302,7 @@ _REDIRECT_APP = '''def redirect_target(next_url: str, default: str = "/home") ->
     return target
 '''
 
+# 兩個欄位都以字串拼接進 SQL（CWE-89，跨多行）
 _ORDERS_APP = '''import sqlite3
 
 
@@ -300,6 +317,7 @@ def search_orders(
     return conn.execute(query).fetchall()
 '''
 
+# 上傳檔名未檢查就拼進路徑（CWE-22 路徑穿越）
 _UPLOAD_APP = '''import os
 
 UPLOAD_DIR = "uploads"
@@ -313,6 +331,7 @@ def save_upload(name: str, data: bytes) -> str:
     return target
 '''
 
+# 留言的作者與內容未跳脫就放進 HTML（CWE-79 XSS）
 _COMMENT_APP = '''def render_comment(author: str, text: str) -> str:
     return (
         "<div class='comment'>"
@@ -322,6 +341,7 @@ _COMMENT_APP = '''def render_comment(author: str, text: str) -> str:
     )
 '''
 
+# 名稱拼接進指令並用 shell 執行（CWE-78 命令注入）
 _NAME_APP = '''import subprocess
 
 
@@ -334,6 +354,7 @@ def resolve_name(name: str) -> str:
     return output.strip()
 '''
 
+# 建立 PoC 與回歸測試共用的記憶體資料庫與測試資料
 _ORDERS_DB_SETUP = (
     "import sqlite3\n"
     "conn = sqlite3.connect(':memory:')\n"
@@ -343,6 +364,7 @@ _ORDERS_DB_SETUP = (
 )
 
 
+# 建立「作業 3」案例的規格：自動算出位置並組成 FixtureSpec，各案例只需提供程式、測試與 PoC 探針
 def _extra(
     name: str,
     cwe_id: str,
@@ -574,6 +596,8 @@ emit("vulnerable" if injected else "blocked")
 )
 
 
+# 把一個案例寫到 out_dir 下：建立有漏洞的專案（git 基準線）、受信任的 PoC 資產與可直接執行的 scenario.json。
+# located 模式附上位置提示（定位輔助）；zero 模式不給位置（零提示，要靠 Agent 自己定位）。
 def write_fixture(name: str, out_dir: Path, *, mode: str = "located") -> Path:
     """Materialize one fixture below ``out_dir`` and return the scenario JSON path.
 
@@ -601,6 +625,7 @@ def write_fixture(name: str, out_dir: Path, *, mode: str = "located") -> Path:
     )
     _initialize_git(repo, paths=tuple(sorted(spec.files)))
 
+    # 任務：沒有 CVE 編號，描述取自案例規格
     task = VulnTask(
         task_id=f"course-{spec.name}",
         cve_id=None,
@@ -612,6 +637,7 @@ def write_fixture(name: str, out_dir: Path, *, mode: str = "located") -> Path:
         references=(),
         base_ref="HEAD",
     )
+    # 驗證計畫：建置檢查語法、跑回歸測試、再跑 PoC；PoC 資產附雜湊供 Oracle 驗證
     plan = ValidationPlan(
         harness=TrustedHarness(root=str(harness), digest_sha256=compute_harness_digest(harness)),
         build_commands=(
@@ -622,6 +648,7 @@ def write_fixture(name: str, out_dir: Path, *, mode: str = "located") -> Path:
         ),
         poc_command=CommandSpec(name="poc", argv=("python", "/harness/poc.py"), timeout_seconds=30),
     )
+    # scenario.json 的內容：候選是空的（要由 LLM 產生）；預算為 3 輪、最多 6 個候選與驗證、單次最長 30 分鐘
     payload = {
         "schema_version": SCHEMA_VERSION,
         "task": task.to_dict(),
@@ -638,6 +665,7 @@ def write_fixture(name: str, out_dir: Path, *, mode: str = "located") -> Path:
     return scenario_path
 
 
+# 列出所有案例名稱（排序後）
 def fixture_names() -> tuple[str, ...]:
     return tuple(sorted(FIXTURES))
 

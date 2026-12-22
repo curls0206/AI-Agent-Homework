@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "task": {
+    "schema_version": "1.0",
+    "task_id": "aiohttp-cve-2025-69224",
+    "cve_id": "CVE-2025-69224",
+    "cwe_id": "CWE-444",
+    "description": "aiohttp's pure-Python HTTP parser (used when C extensions are absent or AIOHTTP_NO_EXTENSIONS=1) does not properly reject non-ASCII characters in HTTP header values. An attacker can craft a request containing unicode characters whose byte representations trick downstream proxies or firewalls into interpreting content-length or transfer-encoding differently, enabling HTTP request smuggling (CWE-444). Affects version 3.13.2.",
+    "repo_path": "<filled at run time>",
+    "language": "python",
+    "affected_versions": "3.13.2",
+    "base_ref": "HEAD",
+    "references": [
+      "https://github.com/aio-libs/aiohttp/security/advisories/GHSA-69f9-5gxw-wvc2",
+      "https://github.com/aio-libs/aiohttp/commit/32677f2adfd907420c078dda6b79225c6f4ebce0",
+      "https://nvd.nist.gov/vuln/detail/CVE-2025-69224"
+    ]
+  },
+  "locations": [
+    {
+      "schema_version": "1.0",
+      "file_path": "aiohttp/http_parser.py",
+      "function_name": "parse_headers",
+      "start_line": 226,
+      "end_line": 231,
+      "confidence": 1.0,
+      "rationale": "The parse_headers method in HeadersParser does not validate all HTTP header field values for byte sequences that could be interpreted as line terminators, enabling HTTP request smuggling."
+    }
+  ],
+  "candidates": [],
+  "plan": {
+    "schema_version": "1.0",
+    "build_commands": [],
+    "test_commands": [
+      {
+        "schema_version": "1.0",
+        "name": "regression",
+        "argv": [
+          "python",
+          "-m",
+          "pytest",
+          "tests/test_regression_cve_2025_69224.py",
+          "-q",
+          "--tb=short",
+          "-p",
+          "no:cacheprovider",
+          "-p",
+          "no:cov"
+        ],
+        "timeout_seconds": 60
+      }
+    ],
+    "poc_command": {
+      "schema_version": "1.0",
+      "name": "aiohttp-header-smuggling-poc",
+      "argv": [
+        "python",
+        "/harness/poc.py"
+      ],
+      "timeout_seconds": 30
+    },
+    "harness": {
+      "schema_version": "1.0",
+      "root": "<filled at run time>",
+      "digest_sha256": "<filled at run time>"
+    }
+  },
+  "budget": {
+    "schema_version": "1.0",
+    "max_rounds": 8,
+    "max_candidates": 24,
+    "max_validations": 20,
+    "max_model_calls": 60,
+    "max_cost_usd": 10.0,
+    "max_elapsed_seconds": 2400.0,
+    "batch_size": 3
+  }
+}

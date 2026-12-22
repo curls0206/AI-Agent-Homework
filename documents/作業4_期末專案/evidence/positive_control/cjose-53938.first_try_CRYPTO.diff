@@ -1,0 +1,18 @@
+diff --git a/src/jwe.c b/src/jwe.c
+index 5d6e5f8..f23f196 100644
+--- a/src/jwe.c
++++ b/src/jwe.c
+@@ -591,6 +591,13 @@ static bool _cjose_jwe_decrypt_ek_aes_kw(_jwe_int_recipient_t *recipient, cjose_
+         return false;
+     }
+ 
++    // RFC 3394: the wrapped key is exactly 8 bytes longer than the CEK; anything else would overflow jwe->cek
++    if (recipient->enc_key.raw_len != jwe->cek_len + 8)
++    {
++        CJOSE_ERROR(err, CJOSE_ERR_CRYPTO);
++        return false;
++    }
++
+     // AES unwrap the CEK in to jwe->cek
+     int len = AES_unwrap_key(&akey, (const unsigned char *)NULL, jwe->cek, (const unsigned char *)recipient->enc_key.raw,
+                              recipient->enc_key.raw_len);

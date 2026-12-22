@@ -1,3 +1,5 @@
+# 測試修補流程的協調器（orchestrator.py）：用假的 Oracle、產生器與記憶體，
+# 檢查選擇邏輯、預算保留、失敗重試、整體時限、結果持久化與用量歸屬。
 from __future__ import annotations
 
 import asyncio
@@ -43,6 +45,7 @@ index 1111111..2222222 100644
 """
 
 
+# 建立測試用的漏洞任務
 def make_task() -> VulnTask:
     return VulnTask(
         task_id="task-orchestrator",
@@ -55,6 +58,7 @@ def make_task() -> VulnTask:
     )
 
 
+# 建立測試用的程式碼位置
 def make_location() -> CodeLocation:
     return CodeLocation(
         file_path="app.py",
@@ -66,6 +70,7 @@ def make_location() -> CodeLocation:
     )
 
 
+# 假的 Oracle：依候選內容回傳預先設定的判定
 @dataclass
 class FakeOracle:
     verdicts: dict[str, OverallVerdict]
@@ -73,6 +78,7 @@ class FakeOracle:
     baseline_stages: tuple[StageResult, ...] = ()
     calls: list[str] = field(default_factory=list)
 
+    # 回傳可用的基準線
     async def prepare_baseline(self, task: VulnTask, plan: ValidationPlan) -> BaselineResult:
         return BaselineResult(
             task_id=task.task_id,
@@ -82,6 +88,7 @@ class FakeOracle:
             summary="baseline ready" if self.baseline_usable else "not vulnerable",
         )
 
+    # 依預先設定回傳驗證結果
     async def validate(self, candidate, task, plan, baseline) -> ValidationResult:
         self.calls.append(candidate.candidate_id)
         verdict = self.verdicts.get(candidate.candidate_id, OverallVerdict.REJECTED)
@@ -93,6 +100,7 @@ class FakeOracle:
         )
 
 
+# 假的模型用量
 @dataclass
 class FakeUsage:
     calls: int = 0
@@ -102,12 +110,14 @@ class FakeUsage:
     budget_violations: int = 0
 
 
+# 會回報模型用量的假產生器
 @dataclass
 class AccountingGenerator:
     candidate: PatchCandidate
     usage: FakeUsage = field(default_factory=FakeUsage)
     reservations: list[tuple[int, float]] = field(default_factory=list)
 
+    # 回傳預先設定的候選與用量
     async def generate(self, task, locations, failures, limit, max_cost_usd):
         del task, locations, failures
         self.reservations.append((limit, max_cost_usd))
@@ -120,6 +130,7 @@ class AccountingGenerator:
         return (self.candidate,)
 
 
+# 前幾次會失敗、之後才成功的產生器（模擬暫時性錯誤）
 @dataclass
 class FlakyGenerator:
     candidate: PatchCandidate
@@ -127,6 +138,7 @@ class FlakyGenerator:
     attempts: int = 0
     last_errors: tuple[str, ...] = ()
 
+    # 前幾次回傳空結果並記錄錯誤，之後才回傳候選
     async def generate(self, task, locations, failures, limit, max_cost_usd):
         del task, locations, failures, limit, max_cost_usd
         self.attempts += 1
@@ -137,40 +149,52 @@ class FlakyGenerator:
         return (self.candidate,)
 
 
+# 寫入時會卡住的記憶體（用來測試非關鍵的寫入不能拖住結果）
 class BlockingMemory(InMemoryRepairMemory):
+    # 卡住直到被取消
     async def remember(self, task, candidate, validation) -> None:
         await asyncio.sleep(5)
         await super().remember(task, candidate, validation)
 
 
+# 建立基準線很慢的 Oracle
 class SlowBaselineOracle(FakeOracle):
+    # 回傳可用的基準線
     async def prepare_baseline(self, task: VulnTask, plan: ValidationPlan) -> BaselineResult:
         await asyncio.sleep(5)
         return await super().prepare_baseline(task, plan)
 
 
+# 驗證候選很慢的 Oracle
 @dataclass
 class SlowCandidateOracle(FakeOracle):
     slow_candidate_id: str = ""
 
+    # 依預先設定回傳驗證結果
     async def validate(self, candidate, task, plan, baseline) -> ValidationResult:
         if candidate.candidate_id == self.slow_candidate_id:
             await asyncio.sleep(5)
         return await super().validate(candidate, task, plan, baseline)
 
 
+# 存取很慢的結果儲存
 class SlowStore:
+    # 儲存很慢（用來測整體時限）
     async def save(self, result, *, deadline=None):
         del deadline
         await asyncio.sleep(5)
         return result
 
+    # 讀取很慢
     async def load(self, run_dir):
         raise NotImplementedError
 
 
+# 協調器行為測試
 class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
+    # 區分「內部操作自己逾時」與「整體時間預算用完」兩種逾時
     async def test_deadline_wrapper_distinguishes_inner_timeout_from_budget_expiry(self) -> None:
+        # 模擬供應者自己的逾時
         async def provider_timeout() -> None:
             raise TimeoutError("provider timeout")
 
@@ -178,12 +202,14 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
             await _before_deadline(provider_timeout, time.monotonic() + 1)
         self.assertIs(type(provider_error.exception), TimeoutError)
 
+        # 模擬很慢的操作
         async def slow_operation() -> None:
             await asyncio.sleep(1)
 
         with self.assertRaises(BudgetDeadlineExceeded):
             await _before_deadline(slow_operation, time.monotonic() + 0.02)
 
+    # 一批候選驗證完後，在已驗證的候選中選最小的修補
     async def test_selects_smallest_verified_patch_after_fixed_batch(self) -> None:
         small = PatchCandidate(
             task_id=make_task().task_id, diff=SMALL_DIFF, target_location=make_location()
@@ -210,6 +236,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(2, len(result.validations))
         self.assertEqual(sorted(oracle.calls), oracle.calls)
 
+    # 基準線不可用就停止，不會去呼叫模型產生修補
     async def test_unusable_baseline_stops_before_generation(self) -> None:
         candidate = PatchCandidate(task_id=make_task().task_id, diff=SMALL_DIFF)
         oracle = FakeOracle({}, baseline_usable=False)
@@ -226,6 +253,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((), result.all_candidates)
         self.assertEqual([], oracle.calls)
 
+    # 供應者暫時失敗，下一輪會再試一次
     async def test_transient_provider_failure_is_retried_in_the_next_round(self) -> None:
         candidate = PatchCandidate(task_id=make_task().task_id, diff=SMALL_DIFF)
         generator = FlakyGenerator(candidate, failures_before_success=1)
@@ -244,6 +272,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(1, events.count("round_empty"))
         self.assertIn("provider_errors", events)
 
+    # 供應者一直失敗時，也會在輪數上限停下來，不會無限重試
     async def test_permanent_provider_failure_is_bounded_by_the_round_limit(self) -> None:
         candidate = PatchCandidate(task_id=make_task().task_id, diff=SMALL_DIFF)
         generator = FlakyGenerator(candidate, failures_before_success=100)
@@ -261,6 +290,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(3, generator.attempts)
         self.assertEqual([], oracle.calls)
 
+    # 候選數量的預算是固定規則預留的，結果可重現
     async def test_candidate_budget_is_reserved_deterministically(self) -> None:
         first = PatchCandidate(task_id=make_task().task_id, diff=SMALL_DIFF)
         second = PatchCandidate(task_id=make_task().task_id, diff=LARGE_DIFF)
@@ -279,6 +309,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
             min(first.candidate_id, second.candidate_id), result.all_candidates[0].candidate_id
         )
 
+    # 同樣輸入的重複執行共用輸入指紋，但每次執行有各自的執行編號
     async def test_run_identity_separates_invocations_from_deterministic_inputs(self) -> None:
         baseline_stage = StageResult(
             stage="baseline.poc",
@@ -288,6 +319,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
             artifacts=("evidence:baseline",),
         )
 
+        # 輔助：執行一次修補
         async def execute(candidate: PatchCandidate):
             return await RepairOrchestrator(
                 localizer=StaticLocalizer((make_location(),)),
@@ -315,6 +347,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(first.input_fingerprint, changed.input_fingerprint)
         self.assertEqual((baseline_stage,), first.baseline.stages)
 
+    # 選出已驗證的結果之後，非關鍵的記憶寫入卡住也不能影響結果
     async def test_verified_result_is_selected_before_noncritical_memory_write(self) -> None:
         candidate = PatchCandidate(task_id=make_task().task_id, diff=SMALL_DIFF)
         orchestrator = RepairOrchestrator(
@@ -332,6 +365,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(time.monotonic() - started, 1.0)
         self.assertEqual(candidate.candidate_id, result.chosen.candidate_id)
 
+    # 整體時限到了，會取消還在進行的慢基準線
     async def test_wall_time_deadline_cancels_slow_baseline(self) -> None:
         candidate = PatchCandidate(task_id=make_task().task_id, diff=SMALL_DIFF)
         orchestrator = RepairOrchestrator(
@@ -351,6 +385,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(result.chosen)
         self.assertIn("budget_exhausted", {event.event for event in result.trace})
 
+    # 已完成的已驗證結果，不會因為後面一批逾時而丟掉
     async def test_completed_verified_result_survives_later_batch_timeout(self) -> None:
         candidates = sorted(
             (
@@ -387,6 +422,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIn("budget_exhausted", {event.event for event in result.trace})
 
+    # 模型呼叫次數與費用在產生之前就先預留
     async def test_model_call_and_cost_budgets_are_reserved_before_generation(self) -> None:
         candidate = PatchCandidate(task_id=make_task().task_id, diff=SMALL_DIFF)
         generator = AccountingGenerator(candidate)
@@ -413,6 +449,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(0.01, result.cost.cost_usd)
         self.assertEqual([(1, 0.01)], generator.reservations)
 
+    # 多次執行共用同一個產生器時，用量要分別算在各次執行上
     async def test_shared_generator_usage_is_accounted_per_invocation(self) -> None:
         candidate = PatchCandidate(task_id=make_task().task_id, diff=SMALL_DIFF)
         generator = AccountingGenerator(candidate)
@@ -441,6 +478,7 @@ class OrchestratorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(0.01, second.cost.cost_usd)
         self.assertEqual([(1, 0.01), (1, 0.01)], generator.reservations)
 
+    # 結果存檔也受整體時間預算限制
     async def test_persistence_is_bounded_by_the_wall_time_budget(self) -> None:
         orchestrator = RepairOrchestrator(
             localizer=StaticLocalizer((make_location(),)),

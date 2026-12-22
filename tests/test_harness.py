@@ -1,3 +1,4 @@
+# 測試受信任驗證資產（harness.py）：雜湊計算、指令只能引用受信任的檔案、容器內外使用同一份雜湊，以及驗證資產被改動就會被拒絕。
 from __future__ import annotations
 
 import sys
@@ -19,7 +20,9 @@ from vulnrepair.harness import (  # noqa: E402
 )
 
 
+# 驗證資產的信任與完整性檢查
 class TrustedHarnessTests(unittest.TestCase):
+    # 建立暫存的驗證資產目錄
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory(prefix="harness-tests-")
         self.root = Path(self.temporary.name)
@@ -30,15 +33,18 @@ class TrustedHarnessTests(unittest.TestCase):
         (self.repo / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
         (self.harness / "poc.py").write_text("print('ok')\n", encoding="utf-8")
 
+    # 清除暫存目錄
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
+    # 輔助：建立一個指向暫存目錄的受信任驗證資產
     def _trusted(self) -> TrustedHarness:
         return TrustedHarness(
             root=str(self.harness),
             digest_sha256=compute_harness_digest(self.harness),
         )
 
+    # 同樣內容算出同樣雜湊，內容一變雜湊就不同
     def test_digest_is_deterministic_and_changes_with_content(self) -> None:
         first = compute_harness_digest(self.harness)
         second = compute_harness_digest(self.harness)
@@ -47,6 +53,7 @@ class TrustedHarnessTests(unittest.TestCase):
         (self.harness / "poc.py").write_text("print('changed')\n", encoding="utf-8")
         self.assertNotEqual(first, compute_harness_digest(self.harness))
 
+    # 檔案數與總大小超過上限就拒絕
     def test_digest_enforces_file_and_total_bounds(self) -> None:
         with self.assertRaisesRegex(HarnessError, "too large"):
             compute_harness_digest(
@@ -54,6 +61,7 @@ class TrustedHarnessTests(unittest.TestCase):
                 limits=HarnessLimits(max_files=1, max_total_bytes=4, max_file_bytes=4),
             )
 
+    # 在主機上執行的指令必須引用受信任目錄內的檔案
     def test_host_command_must_reference_a_trusted_file(self) -> None:
         trusted = self._trusted()
         valid = ValidationPlan(
@@ -78,6 +86,7 @@ class TrustedHarnessTests(unittest.TestCase):
         with self.assertRaisesRegex(HarnessError, "must execute"):
             verify_harness_binding(repo_path=self.repo, plan=invalid)
 
+    # 容器指令與掛載的目錄綁定同一份雜湊，不能掛一份、驗另一份
     def test_container_command_and_mount_are_bound_to_same_digest(self) -> None:
         trusted = self._trusted()
         plan = ValidationPlan(
@@ -105,6 +114,7 @@ class TrustedHarnessTests(unittest.TestCase):
                 runner_exposes_harness=True,
             )
 
+    # 不能用「多帶一個沒用到的驗證資產參數」來騙取權限，執行工作區裡的程式
     def test_unused_harness_argument_cannot_authorize_workspace_entrypoint(self) -> None:
         trusted = self._trusted()
         plan = ValidationPlan(
@@ -138,6 +148,7 @@ class TrustedHarnessTests(unittest.TestCase):
         with self.assertRaisesRegex(HarnessError, "must execute"):
             verify_harness_binding(repo_path=self.repo, plan=host_plan)
 
+    # 驗證資產內容被改，或與工作區路徑重疊時要拒絕
     def test_changed_or_overlapping_harness_is_rejected(self) -> None:
         trusted = self._trusted()
         plan = ValidationPlan(

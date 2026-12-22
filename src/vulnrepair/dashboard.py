@@ -18,12 +18,15 @@ from urllib.parse import unquote, urlsplit
 from .contracts import ContractError, OverallVerdict, RepairResult, StageVerdict
 
 _SAFE_RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+# 安全上限：最多列出 500 個執行結果、最多掃描 2000 個目錄項目、單一結果檔 4MB、列表解析總量 32MB、單次回應 8MB。
+# 防止資料夾裡塞了超大或超多的檔案把儀表板拖垮
 _MAX_RUNS = 500
 _MAX_SCANNED_ENTRIES = 2_000
 _MAX_MANIFEST_BYTES = 4 * 1024 * 1024
 _MAX_LIST_PARSE_BYTES = 32 * 1024 * 1024
 _MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
+# 只提供這三個固定的靜態檔案（頁面、樣式、腳本），其他路徑一律不是檔案伺服器
 _STATIC_ASSETS = {
     "/": ("dashboard.html", "text/html; charset=utf-8"),
     "/assets/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
@@ -31,25 +34,33 @@ _STATIC_ASSETS = {
 }
 
 
+# 某個結果目錄不安全（連結、跑出根目錄、檔案太大、編號對不上），儀表板拒絕顯示
 class _UnsafeRun(ValueError):
     """A persisted directory cannot be safely exposed by the dashboard."""
 
 
+# 儀表板的資料層：有大小限制、並用資料契約驗證，只讀不寫。
+# 每個結果都必須通過 RepairResult 的嚴格解析，格式不對就不顯示（算入 invalid_runs）。
 class DashboardData:
     """Bounded, contract-validating view over one run artifact root."""
 
+    # 初始化：保存設定並檢查參數
     def __init__(self, runs_root: Path) -> None:
         root = Path(runs_root).expanduser()
         if root.exists() and not root.is_dir():
             raise ValueError("runs root must be a directory")
         self.runs_root = root.resolve()
+        # 摘要快取：以（修改時間、檔案大小）判斷檔案有沒有變動，沒變就不用重新解析
         self._summary_cache: dict[str, tuple[int, int, dict[str, Any]]] = {}
         self._list_lock = threading.RLock()
 
+    # 列出所有執行結果的摘要（加鎖，避免多個請求同時掃描）
     def list_runs(self) -> dict[str, Any]:
         with self._list_lock:
             return self._list_runs_locked()
 
+    # 實際掃描：先收集看起來合法的目錄（名稱安全、是資料夾、清單檔可解析路徑），
+    # 依修改時間新到舊排序，再逐一讀取摘要；各項上限超過就標記 truncated。
     def _list_runs_locked(self) -> dict[str, Any]:
         if not self.runs_root.exists():
             return {
@@ -128,6 +139,7 @@ class DashboardData:
             "truncated": truncated,
         }
 
+    # 取得單一完整結果；編號不安全或結果不合法就回傳 None（對外就是 404）
     def get_run(self, run_id: str) -> RepairResult | None:
         if not _SAFE_RUN_ID.fullmatch(run_id) or run_id in {".", ".."}:
             return None
@@ -140,6 +152,7 @@ class DashboardData:
             return None
         return result
 
+    # 讀取一個結果目錄，回傳結果與修改時間
     def _load_entry(
         self,
         entry: Path,
@@ -151,6 +164,7 @@ class DashboardData:
         result = self._read_manifest(manifest, expected_run_id=expected_run_id)
         return result, stat.st_mtime
 
+    # 找到清單檔並確認安全：目錄與檔案都不是符號連結，且解析後仍在根目錄內（防止路徑逃逸）
     def _resolve_manifest(self, entry: Path) -> Path:
         if entry.is_symlink():
             raise _UnsafeRun("run directory links are not allowed")
@@ -166,6 +180,7 @@ class DashboardData:
             raise _UnsafeRun("manifest escapes its run directory")
         return resolved_manifest
 
+    # 讀取並解析清單檔：多讀一個位元組來判斷是否超過大小上限；內容的 run_id 必須與目錄名稱一致
     @staticmethod
     def _read_manifest(manifest: Path, *, expected_run_id: str) -> RepairResult:
         with manifest.open("rb") as handle:
@@ -177,6 +192,7 @@ class DashboardData:
             raise _UnsafeRun("manifest run ID does not match its directory")
         return result
 
+    # 把完整結果縮成一列摘要（狀態、選定的候選、候選與驗證數、成本、更新時間），字串都限制長度
     @staticmethod
     def _summary(result: RepairResult, modified: float) -> dict[str, Any]:
         chosen = None
@@ -200,6 +216,10 @@ class DashboardData:
         }
 
 
+# 決定這個執行的整體狀態：
+#   有選定修補且驗證為 verified_fix → verified_fix；
+#   否則依嚴重度：infra_error > inconclusive > rejected；
+#   完全沒有驗證結果時，看基準線有沒有出環境問題。
 def _overall_status(result: RepairResult) -> str:
     if result.chosen is not None and any(
         validation.candidate_id == result.chosen.candidate_id
@@ -226,6 +246,7 @@ def _overall_status(result: RepairResult) -> str:
     return OverallVerdict.INCONCLUSIVE.value
 
 
+# path 是否位於 root 底下
 def _is_within(path: Path, root: Path) -> bool:
     try:
         path.relative_to(root)
@@ -234,48 +255,62 @@ def _is_within(path: Path, root: Path) -> bool:
     return True
 
 
+# 字串太長時截斷並加「...」
 def _clip(value: str, limit: int) -> str:
     if len(value) <= limit:
         return value
     return value[: limit - 3] + "..."
 
 
+# HTTP 請求處理：只提供固定的靜態頁面與唯讀 JSON API（GET／HEAD），其餘方法一律 405
 class DashboardRequestHandler(BaseHTTPRequestHandler):
     """Serve a fixed static bundle and a read-only JSON API."""
 
     protocol_version = "HTTP/1.1"
     server_version = "VulnRepairDashboard"
+    # 不洩漏伺服器與 Python 版本資訊
     sys_version = ""
     dashboard: ClassVar[DashboardData]
     allow_remote_host: ClassVar[bool] = False
 
+    # GET：正常處理請求
     def do_GET(self) -> None:  # noqa: N802
         self._dispatch(head_only=False)
 
+    # HEAD：與 GET 相同，但只回標頭不回內容
     def do_HEAD(self) -> None:  # noqa: N802
         self._dispatch(head_only=True)
 
+    # 以下方法儀表板都不支援（唯讀），一律回 405：POST
     def do_POST(self) -> None:  # noqa: N802
         self._method_not_allowed()
 
+    # 不支援：PUT（回 405）
     def do_PUT(self) -> None:  # noqa: N802
         self._method_not_allowed()
 
+    # 不支援：PATCH（回 405）
     def do_PATCH(self) -> None:  # noqa: N802
         self._method_not_allowed()
 
+    # 不支援：DELETE（回 405）
     def do_DELETE(self) -> None:  # noqa: N802
         self._method_not_allowed()
 
+    # 不支援：OPTIONS（回 405，也就不提供 CORS）
     def do_OPTIONS(self) -> None:  # noqa: N802
         self._method_not_allowed()
 
+    # 不支援：TRACE（回 405）
     def do_TRACE(self) -> None:  # noqa: N802
         self._method_not_allowed()
 
+    # 不支援：CONNECT（回 405）
     def do_CONNECT(self) -> None:  # noqa: N802
         self._method_not_allowed()
 
+    # 依路徑分派：/api/health、/api/runs、/api/runs/<編號>、favicon 與靜態檔案；其餘 404。
+    # 一開始先檢查 Host 標頭，擋掉 DNS 重綁定這類攻擊。
     def _dispatch(self, *, head_only: bool) -> None:
         if not self._request_host_allowed():
             self.close_connection = True
@@ -331,6 +366,8 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             return
         self._not_found(head_only=head_only)
 
+    # 檢查 Host 標頭：必須恰好一個、格式乾淨、沒有帳密；
+    # 本機模式下只接受 loopback 位址，且埠號要與實際綁定的一致。
     def _request_host_allowed(self) -> bool:
         values = self.headers.get_all("Host", failobj=[])
         if len(values) != 1:
@@ -356,6 +393,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         bound_port = int(server_address[1])
         return request_port is None or request_port == bound_port
 
+    # 回傳套件內附的靜態檔案；讀不到就回 500
     def _send_static(self, resource_name: str, content_type: str, *, head_only: bool) -> None:
         try:
             body = files("vulnrepair.web").joinpath(resource_name).read_bytes()
@@ -368,6 +406,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_bytes(HTTPStatus.OK, body, content_type, head_only=head_only)
 
+    # 回傳 JSON；超過回應上限就改回 413，不把巨大內容送出去
     def _send_json(
         self,
         status: HTTPStatus,
@@ -391,6 +430,8 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             head_only=head_only,
         )
 
+    # 送出回應並附上一整組安全標頭：不快取、禁止內容類型嗅探、禁止嵌入 iframe、
+    # 不送 Referer，以及嚴格的內容安全政策（只允許同源的腳本與樣式）
     def _send_bytes(
         self,
         status: HTTPStatus,
@@ -419,6 +460,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         if not head_only:
             self.wfile.write(body)
 
+    # 回 404
     def _not_found(self, *, head_only: bool) -> None:
         self._send_json(
             HTTPStatus.NOT_FOUND,
@@ -426,6 +468,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             head_only=head_only,
         )
 
+    # 回 405，並關閉連線；標頭與一般回應相同的安全設定
     def _method_not_allowed(self) -> None:
         body = b'{"error":"method_not_allowed"}'
         self.close_connection = True
@@ -450,20 +493,24 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    # 關閉預設的請求日誌，避免把路徑等資訊印到終端機
     def log_message(self, format: str, *args: object) -> None:
         return
 
 
+# 有並行上限的 HTTP 伺服器：最多同時處理 32 個請求，超過的直接關閉連線，防止被連線灌爆
 class DashboardHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
     request_queue_size = 32
     _request_slots: threading.BoundedSemaphore
 
+    # 開始監聽時建立並行名額（信號量）
     def server_activate(self) -> None:
         self._request_slots = threading.BoundedSemaphore(32)
         super().server_activate()
 
+    # 收到連線時先搶名額，搶不到就直接拒絕
     def process_request(self, request: Any, client_address: Any) -> None:
         if not self._request_slots.acquire(blocking=False):
             self.shutdown_request(request)
@@ -474,6 +521,7 @@ class DashboardHTTPServer(ThreadingHTTPServer):
             self._request_slots.release()
             raise
 
+    # 處理完（不論成功失敗）都歸還名額
     def process_request_thread(self, request: Any, client_address: Any) -> None:
         try:
             super().process_request_thread(request, client_address)
@@ -481,10 +529,13 @@ class DashboardHTTPServer(ThreadingHTTPServer):
             self._request_slots.release()
 
 
+# IPv6 版本的伺服器（綁定 IPv6 位址時使用）
 class DashboardIPv6HTTPServer(DashboardHTTPServer):
     address_family = socket.AF_INET6
 
 
+# 建立伺服器但不啟動。安全規則：
+# 綁定到非 loopback 位址（例如 0.0.0.0）必須明確傳 allow_remote=True，預設只能本機存取。
 def create_dashboard_server(
     runs_root: Path,
     host: str = "127.0.0.1",
@@ -505,6 +556,7 @@ def create_dashboard_server(
 
     dashboard = DashboardData(runs_root)
 
+    # 為這個伺服器綁定專屬的資料與設定（每個伺服器實例各一個子類別，避免共用狀態）
     class BoundDashboardRequestHandler(DashboardRequestHandler):
         pass
 
@@ -515,6 +567,7 @@ def create_dashboard_server(
     return server_class((bind_host, port), BoundDashboardRequestHandler)
 
 
+# 啟動儀表板並持續服務直到被中斷；遠端模式會警告沒有內建驗證與 TLS
 def serve_dashboard(
     runs_root: Path,
     host: str = "127.0.0.1",
@@ -543,6 +596,7 @@ def serve_dashboard(
         server.server_close()
 
 
+# 判斷主機是否為本機（localhost、loopback IP，或解析出來的位址全都是 loopback）
 def _is_loopback(host: str) -> bool:
     normalized = host.strip().removeprefix("[").removesuffix("]")
     if normalized.lower().rstrip(".") == "localhost":
@@ -563,6 +617,7 @@ def _is_loopback(host: str) -> bool:
         return False
 
 
+# 只看字面值（不做 DNS 解析）：是不是 localhost 或 loopback IP；用於 Host 標頭檢查
 def _is_literal_loopback(host: str) -> bool:
     normalized = host.strip().removeprefix("[").removesuffix("]")
     if normalized.lower().rstrip(".") == "localhost":
@@ -573,6 +628,7 @@ def _is_literal_loopback(host: str) -> bool:
         return False
 
 
+# 是不是 IPv6 位址字面值
 def _is_ipv6_literal(host: str) -> bool:
     try:
         return ipaddress.ip_address(host).version == 6

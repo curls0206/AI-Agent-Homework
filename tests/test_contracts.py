@@ -1,3 +1,4 @@
+# 測試資料契約（contracts.py）：序列化來回一致、多餘欄位與不支援的版本會被拒絕、不變條件、候選編號由 diff 雜湊決定。
 from __future__ import annotations
 
 import hashlib
@@ -38,6 +39,7 @@ from vulnrepair.contracts import (
 DIFF_LF = "--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-bad\n+good\n"
 
 
+# 建立測試用的程式碼位置
 def location() -> CodeLocation:
     return CodeLocation(
         file_path="app.py",
@@ -49,6 +51,7 @@ def location() -> CodeLocation:
     )
 
 
+# 建立測試用的候選修補
 def candidate(diff: str = DIFF_LF) -> PatchCandidate:
     return PatchCandidate(
         task_id="task-1",
@@ -59,6 +62,7 @@ def candidate(diff: str = DIFF_LF) -> PatchCandidate:
     )
 
 
+# 建立一份完整、巢狀的修補結果，用來測試序列化
 def repair_result() -> RepairResult:
     patch = candidate()
     command = CommandSpec(name="tests", argv=("python", "-m", "unittest"), timeout_seconds=10)
@@ -122,7 +126,9 @@ def repair_result() -> RepairResult:
     )
 
 
+# 序列化再讀回來必須得到相同的物件，且格式有任何不對都要被嚴格拒絕
 class ContractRoundTripTests(unittest.TestCase):
+    # 巢狀的完整修補結果轉成 JSON 再讀回，內容完全相同
     def test_nested_repair_result_round_trips(self) -> None:
         result = repair_result()
         restored = RepairResult.from_json(result.to_json())
@@ -133,6 +139,7 @@ class ContractRoundTripTests(unittest.TestCase):
             "baseline_vulnerability_reproduced",
         )
 
+    # 所有會被存檔的頂層契約都能來回轉換
     def test_all_primary_persisted_roots_round_trip(self) -> None:
         task = VulnTask(
             task_id="task-1",
@@ -172,6 +179,7 @@ class ContractRoundTripTests(unittest.TestCase):
             with self.subTest(contract=type(value).__name__):
                 self.assertEqual(type(value).from_json(value.to_json()), value)
 
+    # 出現不認識的欄位或不支援的 schema 版本就拒絕
     def test_unknown_and_unsupported_fields_are_rejected(self) -> None:
         payload = repair_result().to_dict()
         payload["unexpected"] = True
@@ -188,12 +196,14 @@ class ContractRoundTripTests(unittest.TestCase):
         with self.assertRaises(SchemaVersionError):
             RepairResult.from_dict(payload)
 
+    # 巢狀物件內多出的未知欄位也要拒絕
     def test_nested_unknown_field_is_rejected(self) -> None:
         payload = repair_result().to_dict()
         payload["chosen"]["surprise"] = "no"
         with self.assertRaises(UnknownFieldError):
             RepairResult.from_dict(payload)
 
+    # 執行時的任務物件不能夾帶評估用的資料（標準答案等），避免洩題
     def test_runtime_task_rejects_evaluation_metadata(self) -> None:
         payload = VulnTask(
             task_id="task-1",
@@ -209,6 +219,7 @@ class ContractRoundTripTests(unittest.TestCase):
             VulnTask.from_dict(payload)
         self.assertNotIn("fixing_commit", json.dumps(repair_result().to_dict()))
 
+    # 安全相關的驗證指令必須綁定嚴格的受信任驗證資產
     def test_security_commands_require_a_strict_trusted_harness(self) -> None:
         command = CommandSpec(name="poc", argv=("python", "poc.py"))
         with self.assertRaises(ContractError):
@@ -220,6 +231,7 @@ class ContractRoundTripTests(unittest.TestCase):
         with self.assertRaises(ContractError):
             TrustedHarness(root="/trusted/harness", digest_sha256="f" * 63)
 
+    # 結果裡的輸入指紋必須是小寫的 sha256
     def test_repair_result_requires_lowercase_sha256_input_fingerprint(self) -> None:
         payload = repair_result().to_dict()
         payload["input_fingerprint"] = "A" * 64
@@ -227,7 +239,9 @@ class ContractRoundTripTests(unittest.TestCase):
             RepairResult.from_dict(payload)
 
 
+# 候選修補的身分（編號）與物件不可變性
 class CandidateIdentityTests(unittest.TestCase):
+    # 候選編號是標準化後 diff 的 sha256；同一份 diff 用 LF 或 CRLF 換行，編號相同
     def test_candidate_id_uses_normalized_diff_sha256(self) -> None:
         lf = candidate(DIFF_LF)
         crlf = candidate(DIFF_LF.replace("\n", "\r\n"))
@@ -239,15 +253,18 @@ class CandidateIdentityTests(unittest.TestCase):
         )
         self.assertEqual(derive_candidate_id(DIFF_LF), lf.candidate_id)
 
+    # 自己指定的編號必須與 diff 算出來的一致
     def test_supplied_candidate_id_must_match(self) -> None:
         with self.assertRaises(ContractError):
             PatchCandidate(task_id="task-1", diff=DIFF_LF, candidate_id="0" * 64)
 
+    # 契約物件建立後不能再修改
     def test_contracts_are_frozen(self) -> None:
         patch = candidate()
         with self.assertRaises(FrozenInstanceError):
             patch.rationale = "changed"  # type: ignore[misc]
 
+    # 違反不變條件（例如數值超出範圍）的資料要被拒絕
     def test_invalid_invariants_are_rejected(self) -> None:
         with self.assertRaises(ContractError):
             Budget(max_candidates=0)
@@ -261,6 +278,7 @@ class CandidateIdentityTests(unittest.TestCase):
                 rationale="bad range",
             )
 
+    # NaN／無限大等數字會被拒絕，也不接受 JSON 的這類特殊值
     def test_non_finite_numbers_are_rejected_and_never_parsed_as_json(self) -> None:
         invalid_factories = (
             lambda: Budget(max_elapsed_seconds=float("nan")),
