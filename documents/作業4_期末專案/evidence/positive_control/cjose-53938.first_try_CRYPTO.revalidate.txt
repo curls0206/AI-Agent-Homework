@@ -1,4 +1,0 @@
-Successfully tagged localhost/vulnrepair-case-cjose-53938:local
-76081da936f3a2a1da4d9ea3cc285e88d659e566b0b09c703be5ec31fb4033a7
-baseline usable=True: baseline vulnerability evidence established
-pc/cjose-53938.result.json: rejected (candidate.baseline=pass, candidate.harness.initial=pass, candidate.snapshot.build=pass, candidate.patch.build=pass, candidate.build.0=pass, candidate.build.1=pass, candidate.test.0=pass, candidate.snapshot.security=pass, candidate.patch.security=pass, candidate.harness.security=pass, candidate.poc=fail, candidate.scanner=skipped)

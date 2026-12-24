@@ -1,4 +1,0 @@
-Successfully tagged localhost/vulnrepair-sandbox-cve:local
-9236a04bd70195a93a277034e3565198256e00555f7a8f581659919803b6de41
-baseline usable=True: baseline vulnerability evidence established
-pc/h11-43859.result.json: verified_fix (candidate.baseline=pass, candidate.harness.initial=pass, candidate.snapshot.build=pass, candidate.patch.build=pass, candidate.build=skipped, candidate.test.0=pass, candidate.snapshot.security=pass, candidate.patch.security=pass, candidate.harness.security=pass, candidate.poc=pass, candidate.scanner=skipped)

@@ -204,7 +204,7 @@ podman run --rm --privileged --network=host -v vulnrepair-store:/var/lib/contain
 
 `ollama-block` 的格式問題不會靠猜測掩蓋：行號超出範圍、第一行文字對不上、編輯重疊、沒有任何變更等都會回報原因碼
 （`anchor_mismatch`、`out_of_context`、`overlapping_edits`、`no_change` 等）。能產生的修補一律照常經過 Critic 與
-容器 Oracle。作業3（當時 5 個案例）的結果保存在 `documents/作業3_功能強化與實驗/`。
+容器 Oracle。
 
 ### 3.7 參數說明
 
@@ -301,7 +301,6 @@ pyproject.toml            套件設定
 src/vulnrepair/           Agent 原始碼（orchestrator、localizer、generator、oracle、runners、trace_view、course_fixtures、block_edit ...）
 scripts/                  失敗情境（`evidence`）、評估（`experiment`）、案例檢查（`check-cases`）、重驗（`revalidate`）
 tests/                    單元測試與 Podman 整合測試
-documents/                各次作業的證據檔與文件建置腳本（Word 檔另行繳交，不在此 repository）
 evidence/container/       容器內執行的證據（demo、solve、測試摘要）
 docs_src_ref/             原框架設計文件（架構、scenario 格式）
 ```

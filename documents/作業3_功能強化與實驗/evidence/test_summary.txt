@@ -1,1 +1,0 @@
-Ran 186 tests in 58.8s，OK（skipped=2）
