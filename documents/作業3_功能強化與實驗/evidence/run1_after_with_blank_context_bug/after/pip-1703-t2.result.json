@@ -1,0 +1,498 @@
+{
+  "all_candidates": [
+    {
+      "candidate_id": "426319c92f51dbdaa17833c94b30a005f0f6ac9bcf60d9faf7aa6d122ab67dc2",
+      "diff": "diff --git a/src/pip/_internal/utils/unpacking.py b/src/pip/_internal/utils/unpacking.py\n--- a/src/pip/_internal/utils/unpacking.py\n+++ b/src/pip/_internal/utils/unpacking.py\n@@ -82,9 +82,7 @@\n     \"\"\"\n     abs_directory = os.path.abspath(directory)\n     abs_target = os.path.abspath(target)\n-\n-    prefix = os.path.commonprefix([abs_directory, abs_target])\n-    return prefix == abs_directory\n+    return os.path.commonpath([abs_directory, abs_target]) == abs_directory and os.path.dirname(abs_target).startswith(os.path.dirname(abs_directory))\n \n \n def _get_default_mode_plus_executable() -> int:\n",
+      "generated_by": "llama3.3:70b",
+      "rationale": "model pool sample 1",
+      "schema_version": "1.0",
+      "target_location": {
+        "confidence": 1.0,
+        "end_line": 87,
+        "file_path": "src/pip/_internal/utils/unpacking.py",
+        "function_name": "is_within_directory",
+        "rationale": "The is_within_directory() function does not correctly verify that a target path is contained within the given directory, allowing path traversal during archive extraction.",
+        "schema_version": "1.0",
+        "start_line": 79
+      },
+      "task_id": "pip-cve-2026-1703"
+    }
+  ],
+  "attempts": 1,
+  "baseline": {
+    "schema_version": "1.0",
+    "snapshot": {
+      "archive_sha256": "8257d44e5d3a1bb15f2cba49cc7d7bff0194acc12017ce039b02126bd67671d3",
+      "commit": "ba5ee5b942ca25b6f41a1c2b12ba1e738a559b08",
+      "schema_version": "1.0",
+      "tree_digest": "421e432c3e8be223688d99347b598ee99a3a7e4e"
+    },
+    "stages": [
+      {
+        "artifacts": [
+          "harness-sha256:8702d91f67caf8645904f14a6e805272c893ba945de322307c91e2aa11ca3d13"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.initial",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "validation-plan-sha256:41660ad7b4be1fdc41515275df34e6fad1fa2e59242a23bb71a142083de5bdbe"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.build",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "no_commands_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.build",
+        "verdict": "skipped"
+      },
+      {
+        "artifacts": [],
+        "command_result": {
+          "command": {
+            "argv": [
+              "python",
+              "-m",
+              "pytest",
+              "/harness/test_regression_cve_2026_1703.py",
+              "-q",
+              "--tb=short",
+              "-p",
+              "no:cacheprovider"
+            ],
+            "cwd": ".",
+            "name": "regression",
+            "required": true,
+            "schema_version": "1.0",
+            "timeout_seconds": 60.0
+          },
+          "duration_seconds": 0.7806881440046709,
+          "reason_code": "ok",
+          "returncode": 0,
+          "schema_version": "1.0",
+          "stderr": "",
+          "stdout": "....                                                                     [100%]\n4 passed in 0.23s\n",
+          "truncated": false,
+          "verdict": "pass"
+        },
+        "message": "",
+        "reason_code": "ok",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.test.0",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.security",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "harness-sha256:8702d91f67caf8645904f14a6e805272c893ba945de322307c91e2aa11ca3d13"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.security",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": {
+          "command": {
+            "argv": [
+              "python",
+              "/harness/poc.py"
+            ],
+            "cwd": ".",
+            "name": "pip-path-traversal-poc",
+            "required": true,
+            "schema_version": "1.0",
+            "timeout_seconds": 30.0
+          },
+          "duration_seconds": 0.5388426760036964,
+          "reason_code": "ok",
+          "returncode": 0,
+          "schema_version": "1.0",
+          "stderr": "",
+          "stdout": "{\"harness_ok\":true,\"outcome\":\"vulnerable\",\"schema_version\":\"1.0\"}",
+          "truncated": false,
+          "verdict": "pass"
+        },
+        "message": "",
+        "reason_code": "baseline_vulnerability_reproduced",
+        "schema_version": "1.0",
+        "security_outcome": "vulnerable",
+        "stage": "baseline.poc",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "scanner_not_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.scanner",
+        "verdict": "skipped"
+      }
+    ],
+    "summary": "baseline vulnerability evidence established",
+    "task_id": "pip-cve-2026-1703",
+    "usable": true
+  },
+  "budget": {
+    "batch_size": 3,
+    "max_candidates": 24,
+    "max_cost_usd": 5.0,
+    "max_elapsed_seconds": 2400.0,
+    "max_model_calls": 20,
+    "max_rounds": 3,
+    "max_validations": 20,
+    "schema_version": "1.0"
+  },
+  "chosen": {
+    "candidate_id": "426319c92f51dbdaa17833c94b30a005f0f6ac9bcf60d9faf7aa6d122ab67dc2",
+    "diff": "diff --git a/src/pip/_internal/utils/unpacking.py b/src/pip/_internal/utils/unpacking.py\n--- a/src/pip/_internal/utils/unpacking.py\n+++ b/src/pip/_internal/utils/unpacking.py\n@@ -82,9 +82,7 @@\n     \"\"\"\n     abs_directory = os.path.abspath(directory)\n     abs_target = os.path.abspath(target)\n-\n-    prefix = os.path.commonprefix([abs_directory, abs_target])\n-    return prefix == abs_directory\n+    return os.path.commonpath([abs_directory, abs_target]) == abs_directory and os.path.dirname(abs_target).startswith(os.path.dirname(abs_directory))\n \n \n def _get_default_mode_plus_executable() -> int:\n",
+    "generated_by": "llama3.3:70b",
+    "rationale": "model pool sample 1",
+    "schema_version": "1.0",
+    "target_location": {
+      "confidence": 1.0,
+      "end_line": 87,
+      "file_path": "src/pip/_internal/utils/unpacking.py",
+      "function_name": "is_within_directory",
+      "rationale": "The is_within_directory() function does not correctly verify that a target path is contained within the given directory, allowing path traversal during archive extraction.",
+      "schema_version": "1.0",
+      "start_line": 79
+    },
+    "task_id": "pip-cve-2026-1703"
+  },
+  "cost": {
+    "candidates_seen": 1,
+    "candidates_validated": 1,
+    "completion_tokens": 138,
+    "cost_usd": 0.0,
+    "elapsed_seconds": 61.59475369199936,
+    "model_calls": 1,
+    "persistence_seconds": 1.0,
+    "prompt_tokens": 613,
+    "rounds": 1,
+    "schema_version": "1.0"
+  },
+  "input_fingerprint": "0d139c8a25460e16fde9d16468b10a214922e0800ff0ba3456342a00c62fadf7",
+  "run_id": "f3891369129646538bf5a3ed55193ab5",
+  "schema_version": "1.0",
+  "task_id": "pip-cve-2026-1703",
+  "trace": [
+    {
+      "attributes": [
+        [
+          "run_id",
+          "f3891369129646538bf5a3ed55193ab5"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_started",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 0,
+      "task_id": "pip-cve-2026-1703"
+    },
+    {
+      "attributes": [],
+      "candidate_id": null,
+      "event": "baseline_ready",
+      "message": "baseline vulnerability evidence established",
+      "schema_version": "1.0",
+      "sequence": 1,
+      "task_id": "pip-cve-2026-1703"
+    },
+    {
+      "attributes": [
+        [
+          "locations",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "localized",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 2,
+      "task_id": "pip-cve-2026-1703"
+    },
+    {
+      "attributes": [
+        [
+          "count",
+          "1"
+        ],
+        [
+          "round",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "candidates_generated",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 3,
+      "task_id": "pip-cve-2026-1703"
+    },
+    {
+      "attributes": [],
+      "candidate_id": "426319c92f51dbdaa17833c94b30a005f0f6ac9bcf60d9faf7aa6d122ab67dc2",
+      "event": "critic_pass",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 4,
+      "task_id": "pip-cve-2026-1703"
+    },
+    {
+      "attributes": [
+        [
+          "verdict",
+          "verified_fix"
+        ]
+      ],
+      "candidate_id": "426319c92f51dbdaa17833c94b30a005f0f6ac9bcf60d9faf7aa6d122ab67dc2",
+      "event": "candidate_validated",
+      "message": "required differential security evidence passed",
+      "schema_version": "1.0",
+      "sequence": 5,
+      "task_id": "pip-cve-2026-1703"
+    },
+    {
+      "attributes": [],
+      "candidate_id": "426319c92f51dbdaa17833c94b30a005f0f6ac9bcf60d9faf7aa6d122ab67dc2",
+      "event": "verified_fix_selected",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 6,
+      "task_id": "pip-cve-2026-1703"
+    },
+    {
+      "attributes": [
+        [
+          "chosen",
+          "426319c92f51dbdaa17833c94b30a005f0f6ac9bcf60d9faf7aa6d122ab67dc2"
+        ],
+        [
+          "elapsed",
+          "60.594754"
+        ],
+        [
+          "input_fingerprint",
+          "0d139c8a25460e16fde9d16468b10a214922e0800ff0ba3456342a00c62fadf7"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_finished",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 7,
+      "task_id": "pip-cve-2026-1703"
+    }
+  ],
+  "validations": [
+    {
+      "candidate_id": "426319c92f51dbdaa17833c94b30a005f0f6ac9bcf60d9faf7aa6d122ab67dc2",
+      "overall": "verified_fix",
+      "schema_version": "1.0",
+      "snapshot": {
+        "archive_sha256": "8257d44e5d3a1bb15f2cba49cc7d7bff0194acc12017ce039b02126bd67671d3",
+        "commit": "ba5ee5b942ca25b6f41a1c2b12ba1e738a559b08",
+        "schema_version": "1.0",
+        "tree_digest": "421e432c3e8be223688d99347b598ee99a3a7e4e"
+      },
+      "stages": [
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "baseline_usable",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.baseline",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [
+            "harness-sha256:8702d91f67caf8645904f14a6e805272c893ba945de322307c91e2aa11ca3d13"
+          ],
+          "command_result": null,
+          "message": "",
+          "reason_code": "trusted_harness_verified",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.harness.initial",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "snapshot_materialized",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.snapshot.build",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "patch_applied",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.patch.build",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "no_commands_configured",
+          "schema_version": "1.0",
+          "security_outcome": "not_available",
+          "stage": "candidate.build",
+          "verdict": "skipped"
+        },
+        {
+          "artifacts": [],
+          "command_result": {
+            "command": {
+              "argv": [
+                "python",
+                "-m",
+                "pytest",
+                "/harness/test_regression_cve_2026_1703.py",
+                "-q",
+                "--tb=short",
+                "-p",
+                "no:cacheprovider"
+              ],
+              "cwd": ".",
+              "name": "regression",
+              "required": true,
+              "schema_version": "1.0",
+              "timeout_seconds": 60.0
+            },
+            "duration_seconds": 0.8244320889934897,
+            "reason_code": "ok",
+            "returncode": 0,
+            "schema_version": "1.0",
+            "stderr": "",
+            "stdout": "....                                                                     [100%]\n4 passed in 0.23s\n",
+            "truncated": false,
+            "verdict": "pass"
+          },
+          "message": "",
+          "reason_code": "ok",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.test.0",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "snapshot_materialized",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.snapshot.security",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "patch_applied",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.patch.security",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [
+            "harness-sha256:8702d91f67caf8645904f14a6e805272c893ba945de322307c91e2aa11ca3d13"
+          ],
+          "command_result": null,
+          "message": "",
+          "reason_code": "trusted_harness_verified",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.harness.security",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": {
+            "command": {
+              "argv": [
+                "python",
+                "/harness/poc.py"
+              ],
+              "cwd": ".",
+              "name": "pip-path-traversal-poc",
+              "required": true,
+              "schema_version": "1.0",
+              "timeout_seconds": 30.0
+            },
+            "duration_seconds": 0.5406372860015836,
+            "reason_code": "ok",
+            "returncode": 0,
+            "schema_version": "1.0",
+            "stderr": "",
+            "stdout": "{\"harness_ok\":true,\"outcome\":\"blocked\",\"schema_version\":\"1.0\"}",
+            "truncated": false,
+            "verdict": "pass"
+          },
+          "message": "",
+          "reason_code": "patched_exploit_blocked",
+          "schema_version": "1.0",
+          "security_outcome": "blocked",
+          "stage": "candidate.poc",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "scanner_not_configured",
+          "schema_version": "1.0",
+          "security_outcome": "not_available",
+          "stage": "candidate.scanner",
+          "verdict": "skipped"
+        }
+      ],
+      "summary": "required differential security evidence passed"
+    }
+  ]
+}

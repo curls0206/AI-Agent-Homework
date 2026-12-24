@@ -1,0 +1,178 @@
+{
+  "all_candidates": [],
+  "attempts": 0,
+  "baseline": {
+    "schema_version": "1.0",
+    "snapshot": {
+      "archive_sha256": "80d405d49c49eb6e5c82cf3bdcf6162345bea865cd03db3466ee659662434894",
+      "commit": "8b1f1be5e07f7b5e7c7df02e77390a9a0aada63a",
+      "schema_version": "1.0",
+      "tree_digest": "7445d13024e860c6c93b1c0e0b03b861b5bae168"
+    },
+    "stages": [
+      {
+        "artifacts": [
+          "harness-sha256:10356a806d8412c6c864d6e6ddf098ba7a7512ac470f983d1ebd12d59fc0bb71"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.initial",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "validation-plan-sha256:eb776d1ff150da0248cd14a6f787e7b48ee2dbdca2ea96aaf9e80678866d4b4e"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.build",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": {
+          "command": {
+            "argv": [
+              "python",
+              "-c",
+              "import time; time.sleep(60)"
+            ],
+            "cwd": ".",
+            "name": "slow-build",
+            "required": true,
+            "schema_version": "1.0",
+            "timeout_seconds": 3.0
+          },
+          "duration_seconds": 3.1509203599998727,
+          "reason_code": "timeout",
+          "returncode": 143,
+          "schema_version": "1.0",
+          "stderr": "",
+          "stdout": "",
+          "truncated": false,
+          "verdict": "timeout"
+        },
+        "message": "",
+        "reason_code": "timeout",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.build.0",
+        "verdict": "timeout"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "blocked_by_build",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.test.0",
+        "verdict": "skipped"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "build_or_tests_failed",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.poc",
+        "verdict": "skipped"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "build_or_tests_failed",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.scanner",
+        "verdict": "skipped"
+      }
+    ],
+    "summary": "baseline build or regression tests did not pass",
+    "task_id": "course-cwe79",
+    "usable": false
+  },
+  "budget": {
+    "batch_size": 3,
+    "max_candidates": 24,
+    "max_cost_usd": 5.0,
+    "max_elapsed_seconds": 2400.0,
+    "max_model_calls": 20,
+    "max_rounds": 2,
+    "max_validations": 20,
+    "schema_version": "1.0"
+  },
+  "chosen": null,
+  "cost": {
+    "candidates_seen": 0,
+    "candidates_validated": 0,
+    "completion_tokens": 0,
+    "cost_usd": 0.0,
+    "elapsed_seconds": 4.18352900899481,
+    "model_calls": 0,
+    "persistence_seconds": 1.0,
+    "prompt_tokens": 0,
+    "rounds": 0,
+    "schema_version": "1.0"
+  },
+  "input_fingerprint": "f4c11dd2e970a67f8422d18f6be951697fad4c712476e5d9a824e8ec20fbd16c",
+  "run_id": "817cb42020374893a84f7d7895a31302",
+  "schema_version": "1.0",
+  "task_id": "course-cwe79",
+  "trace": [
+    {
+      "attributes": [
+        [
+          "run_id",
+          "817cb42020374893a84f7d7895a31302"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_started",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 0,
+      "task_id": "course-cwe79"
+    },
+    {
+      "attributes": [],
+      "candidate_id": null,
+      "event": "baseline_unusable",
+      "message": "baseline build or regression tests did not pass",
+      "schema_version": "1.0",
+      "sequence": 1,
+      "task_id": "course-cwe79"
+    },
+    {
+      "attributes": [
+        [
+          "chosen",
+          "none"
+        ],
+        [
+          "elapsed",
+          "3.183529"
+        ],
+        [
+          "input_fingerprint",
+          "f4c11dd2e970a67f8422d18f6be951697fad4c712476e5d9a824e8ec20fbd16c"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_finished",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 2,
+      "task_id": "course-cwe79"
+    }
+  ],
+  "validations": []
+}

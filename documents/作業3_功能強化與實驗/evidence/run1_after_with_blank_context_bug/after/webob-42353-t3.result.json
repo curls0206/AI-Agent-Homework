@@ -1,0 +1,498 @@
+{
+  "all_candidates": [
+    {
+      "candidate_id": "265f17ef847be0f30b6e836b7115d0893dcb9fa8d47806b9b7a657d2dd6d3eec",
+      "diff": "diff --git a/src/webob/exc.py b/src/webob/exc.py\n--- a/src/webob/exc.py\n+++ b/src/webob/exc.py\n@@ -530,6 +530,8 @@\n             if req.environ.get('QUERY_STRING'):\n                 url += '?' + req.environ['QUERY_STRING']\n             self.location = url\n+        if self.location.startswith('//'):\n+            raise ValueError('Protocol-relative redirects are not allowed')\n         self.location = urlparse.urljoin(req.path_url, self.location)\n         return super(_HTTPMove, self).__call__(\n             environ, start_response)\n",
+      "generated_by": "llama3.3:70b",
+      "rationale": "model pool sample 1",
+      "schema_version": "1.0",
+      "target_location": {
+        "confidence": 0.98,
+        "end_line": 535,
+        "file_path": "src/webob/exc.py",
+        "function_name": "__call__",
+        "rationale": "Line 533: self.location = urlparse.urljoin(req.path_url, self.location) — this is where a protocol-relative location '//attacker.com' gets resolved to 'http://attacker.com', enabling open redirect.",
+        "schema_version": "1.0",
+        "start_line": 525
+      },
+      "task_id": "webob-cve-2024-42353-v3"
+    }
+  ],
+  "attempts": 1,
+  "baseline": {
+    "schema_version": "1.0",
+    "snapshot": {
+      "archive_sha256": "77db4c3c0a48fa715e955c729ad900eacb58017c384aa720b0416a6236cd18a8",
+      "commit": "18c3a77062131015decd616c7784ae83c2376664",
+      "schema_version": "1.0",
+      "tree_digest": "ca4223c4233af1d69de4538b015323590d98a192"
+    },
+    "stages": [
+      {
+        "artifacts": [
+          "harness-sha256:a8c792fc40d9e494a5429ea9c13f4103db06fb32554b1bac3bdb6c52b3dddc88"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.initial",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "validation-plan-sha256:7a1caff35196c4b34afa17f4436c07d2fb6e336d10842101e42ad0cf6c4709b3"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.build",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "no_commands_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.build",
+        "verdict": "skipped"
+      },
+      {
+        "artifacts": [],
+        "command_result": {
+          "command": {
+            "argv": [
+              "python",
+              "-m",
+              "pytest",
+              "tests/test_regression_cve_42353.py",
+              "-q",
+              "--tb=short",
+              "-p",
+              "no:cacheprovider"
+            ],
+            "cwd": ".",
+            "name": "regression",
+            "required": true,
+            "schema_version": "1.0",
+            "timeout_seconds": 60.0
+          },
+          "duration_seconds": 0.6738524889951805,
+          "reason_code": "ok",
+          "returncode": 0,
+          "schema_version": "1.0",
+          "stderr": "",
+          "stdout": "....                                                                     [100%]\n=============================== warnings summary ===============================\ntests/test_regression_cve_42353.py::test_absolute_http_redirect_still_works\n  /workspace/tests/../src/webob/compat.py:5: DeprecationWarning: 'cgi' is deprecated and slated for removal in Python 3.13\n    from cgi import parse_header\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n4 passed, 1 warning in 0.10s\n",
+          "truncated": false,
+          "verdict": "pass"
+        },
+        "message": "",
+        "reason_code": "ok",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.test.0",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.security",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "harness-sha256:a8c792fc40d9e494a5429ea9c13f4103db06fb32554b1bac3bdb6c52b3dddc88"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.security",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": {
+          "command": {
+            "argv": [
+              "python",
+              "/harness/poc.py"
+            ],
+            "cwd": ".",
+            "name": "webob-open-redirect-poc",
+            "required": true,
+            "schema_version": "1.0",
+            "timeout_seconds": 30.0
+          },
+          "duration_seconds": 0.39642078800534364,
+          "reason_code": "ok",
+          "returncode": 0,
+          "schema_version": "1.0",
+          "stderr": "",
+          "stdout": "{\"harness_ok\":true,\"outcome\":\"vulnerable\",\"schema_version\":\"1.0\"}",
+          "truncated": false,
+          "verdict": "pass"
+        },
+        "message": "",
+        "reason_code": "baseline_vulnerability_reproduced",
+        "schema_version": "1.0",
+        "security_outcome": "vulnerable",
+        "stage": "baseline.poc",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "scanner_not_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.scanner",
+        "verdict": "skipped"
+      }
+    ],
+    "summary": "baseline vulnerability evidence established",
+    "task_id": "webob-cve-2024-42353-v3",
+    "usable": true
+  },
+  "budget": {
+    "batch_size": 3,
+    "max_candidates": 24,
+    "max_cost_usd": 5.0,
+    "max_elapsed_seconds": 2400.0,
+    "max_model_calls": 20,
+    "max_rounds": 3,
+    "max_validations": 20,
+    "schema_version": "1.0"
+  },
+  "chosen": {
+    "candidate_id": "265f17ef847be0f30b6e836b7115d0893dcb9fa8d47806b9b7a657d2dd6d3eec",
+    "diff": "diff --git a/src/webob/exc.py b/src/webob/exc.py\n--- a/src/webob/exc.py\n+++ b/src/webob/exc.py\n@@ -530,6 +530,8 @@\n             if req.environ.get('QUERY_STRING'):\n                 url += '?' + req.environ['QUERY_STRING']\n             self.location = url\n+        if self.location.startswith('//'):\n+            raise ValueError('Protocol-relative redirects are not allowed')\n         self.location = urlparse.urljoin(req.path_url, self.location)\n         return super(_HTTPMove, self).__call__(\n             environ, start_response)\n",
+    "generated_by": "llama3.3:70b",
+    "rationale": "model pool sample 1",
+    "schema_version": "1.0",
+    "target_location": {
+      "confidence": 0.98,
+      "end_line": 535,
+      "file_path": "src/webob/exc.py",
+      "function_name": "__call__",
+      "rationale": "Line 533: self.location = urlparse.urljoin(req.path_url, self.location) — this is where a protocol-relative location '//attacker.com' gets resolved to 'http://attacker.com', enabling open redirect.",
+      "schema_version": "1.0",
+      "start_line": 525
+    },
+    "task_id": "webob-cve-2024-42353-v3"
+  },
+  "cost": {
+    "candidates_seen": 1,
+    "candidates_validated": 1,
+    "completion_tokens": 83,
+    "cost_usd": 0.0,
+    "elapsed_seconds": 36.32639649799967,
+    "model_calls": 1,
+    "persistence_seconds": 1.0,
+    "prompt_tokens": 690,
+    "rounds": 1,
+    "schema_version": "1.0"
+  },
+  "input_fingerprint": "6b5989f6e31c7f82f71be7a99c4945a37ab365f39f04a5108333b0ed059a0eb7",
+  "run_id": "c01825dc5db9466ba255c19971a5e1c2",
+  "schema_version": "1.0",
+  "task_id": "webob-cve-2024-42353-v3",
+  "trace": [
+    {
+      "attributes": [
+        [
+          "run_id",
+          "c01825dc5db9466ba255c19971a5e1c2"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_started",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 0,
+      "task_id": "webob-cve-2024-42353-v3"
+    },
+    {
+      "attributes": [],
+      "candidate_id": null,
+      "event": "baseline_ready",
+      "message": "baseline vulnerability evidence established",
+      "schema_version": "1.0",
+      "sequence": 1,
+      "task_id": "webob-cve-2024-42353-v3"
+    },
+    {
+      "attributes": [
+        [
+          "locations",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "localized",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 2,
+      "task_id": "webob-cve-2024-42353-v3"
+    },
+    {
+      "attributes": [
+        [
+          "count",
+          "1"
+        ],
+        [
+          "round",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "candidates_generated",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 3,
+      "task_id": "webob-cve-2024-42353-v3"
+    },
+    {
+      "attributes": [],
+      "candidate_id": "265f17ef847be0f30b6e836b7115d0893dcb9fa8d47806b9b7a657d2dd6d3eec",
+      "event": "critic_pass",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 4,
+      "task_id": "webob-cve-2024-42353-v3"
+    },
+    {
+      "attributes": [
+        [
+          "verdict",
+          "verified_fix"
+        ]
+      ],
+      "candidate_id": "265f17ef847be0f30b6e836b7115d0893dcb9fa8d47806b9b7a657d2dd6d3eec",
+      "event": "candidate_validated",
+      "message": "required differential security evidence passed",
+      "schema_version": "1.0",
+      "sequence": 5,
+      "task_id": "webob-cve-2024-42353-v3"
+    },
+    {
+      "attributes": [],
+      "candidate_id": "265f17ef847be0f30b6e836b7115d0893dcb9fa8d47806b9b7a657d2dd6d3eec",
+      "event": "verified_fix_selected",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 6,
+      "task_id": "webob-cve-2024-42353-v3"
+    },
+    {
+      "attributes": [
+        [
+          "chosen",
+          "265f17ef847be0f30b6e836b7115d0893dcb9fa8d47806b9b7a657d2dd6d3eec"
+        ],
+        [
+          "elapsed",
+          "35.326396"
+        ],
+        [
+          "input_fingerprint",
+          "6b5989f6e31c7f82f71be7a99c4945a37ab365f39f04a5108333b0ed059a0eb7"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_finished",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 7,
+      "task_id": "webob-cve-2024-42353-v3"
+    }
+  ],
+  "validations": [
+    {
+      "candidate_id": "265f17ef847be0f30b6e836b7115d0893dcb9fa8d47806b9b7a657d2dd6d3eec",
+      "overall": "verified_fix",
+      "schema_version": "1.0",
+      "snapshot": {
+        "archive_sha256": "77db4c3c0a48fa715e955c729ad900eacb58017c384aa720b0416a6236cd18a8",
+        "commit": "18c3a77062131015decd616c7784ae83c2376664",
+        "schema_version": "1.0",
+        "tree_digest": "ca4223c4233af1d69de4538b015323590d98a192"
+      },
+      "stages": [
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "baseline_usable",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.baseline",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [
+            "harness-sha256:a8c792fc40d9e494a5429ea9c13f4103db06fb32554b1bac3bdb6c52b3dddc88"
+          ],
+          "command_result": null,
+          "message": "",
+          "reason_code": "trusted_harness_verified",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.harness.initial",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "snapshot_materialized",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.snapshot.build",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "patch_applied",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.patch.build",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "no_commands_configured",
+          "schema_version": "1.0",
+          "security_outcome": "not_available",
+          "stage": "candidate.build",
+          "verdict": "skipped"
+        },
+        {
+          "artifacts": [],
+          "command_result": {
+            "command": {
+              "argv": [
+                "python",
+                "-m",
+                "pytest",
+                "tests/test_regression_cve_42353.py",
+                "-q",
+                "--tb=short",
+                "-p",
+                "no:cacheprovider"
+              ],
+              "cwd": ".",
+              "name": "regression",
+              "required": true,
+              "schema_version": "1.0",
+              "timeout_seconds": 60.0
+            },
+            "duration_seconds": 0.7948893279972253,
+            "reason_code": "ok",
+            "returncode": 0,
+            "schema_version": "1.0",
+            "stderr": "",
+            "stdout": "....                                                                     [100%]\n=============================== warnings summary ===============================\ntests/test_regression_cve_42353.py::test_absolute_http_redirect_still_works\n  /workspace/tests/../src/webob/compat.py:5: DeprecationWarning: 'cgi' is deprecated and slated for removal in Python 3.13\n    from cgi import parse_header\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n4 passed, 1 warning in 0.09s\n",
+            "truncated": false,
+            "verdict": "pass"
+          },
+          "message": "",
+          "reason_code": "ok",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.test.0",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "snapshot_materialized",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.snapshot.security",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "patch_applied",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.patch.security",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [
+            "harness-sha256:a8c792fc40d9e494a5429ea9c13f4103db06fb32554b1bac3bdb6c52b3dddc88"
+          ],
+          "command_result": null,
+          "message": "",
+          "reason_code": "trusted_harness_verified",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.harness.security",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": {
+            "command": {
+              "argv": [
+                "python",
+                "/harness/poc.py"
+              ],
+              "cwd": ".",
+              "name": "webob-open-redirect-poc",
+              "required": true,
+              "schema_version": "1.0",
+              "timeout_seconds": 30.0
+            },
+            "duration_seconds": 0.4500882419961272,
+            "reason_code": "ok",
+            "returncode": 0,
+            "schema_version": "1.0",
+            "stderr": "",
+            "stdout": "{\"harness_ok\":true,\"outcome\":\"blocked\",\"schema_version\":\"1.0\"}",
+            "truncated": false,
+            "verdict": "pass"
+          },
+          "message": "",
+          "reason_code": "patched_exploit_blocked",
+          "schema_version": "1.0",
+          "security_outcome": "blocked",
+          "stage": "candidate.poc",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "scanner_not_configured",
+          "schema_version": "1.0",
+          "security_outcome": "not_available",
+          "stage": "candidate.scanner",
+          "verdict": "skipped"
+        }
+      ],
+      "summary": "required differential security evidence passed"
+    }
+  ]
+}

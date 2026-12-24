@@ -1,0 +1,10 @@
+diff --git a/app.py b/app.py
+index 9c44f21..35f2c24 100644
+--- a/app.py
++++ b/app.py
+@@ -1,2 +1,4 @@
++from html import escape
++
+ def render_name(name: str) -> str:
+-    return f"<p>{name}</p>"
++    return f"<p>{escape(name)}</p>"

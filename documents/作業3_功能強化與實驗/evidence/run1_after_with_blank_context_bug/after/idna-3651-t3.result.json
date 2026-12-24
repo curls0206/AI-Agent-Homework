@@ -1,0 +1,340 @@
+{
+  "all_candidates": [
+    {
+      "candidate_id": "bb7818343347d4a627ac18fd160009ec2b351da034e863c23f7ce77606fa6e6d",
+      "diff": "diff --git a/idna/core.py b/idna/core.py\n--- a/idna/core.py\n+++ b/idna/core.py\n@@ -149,9 +149,7 @@\n         for i in range(pos-1, -1, -1):\n             joining_type = idnadata.joining_types.get(ord(label[i]))\n             if joining_type == ord('T'):\n-                continue\n-            if joining_type in [ord('L'), ord('D')]:\n-                ok = True\n+            elif joining_type not in [ord('L'), ord('D'), None]:\n                 break\n \n         if not ok:\n@@ -161,9 +159,7 @@\n         for i in range(pos+1, len(label)):\n             joining_type = idnadata.joining_types.get(ord(label[i]))\n             if joining_type == ord('T'):\n-                continue\n-            if joining_type in [ord('R'), ord('D')]:\n-                ok = True\n+            elif joining_type not in [ord('R'), ord('D'), None]:\n                 break\n         return ok\n",
+      "generated_by": "llama3.3:70b",
+      "rationale": "model pool sample 1",
+      "schema_version": "1.0",
+      "target_location": {
+        "confidence": 1.0,
+        "end_line": 180,
+        "file_path": "idna/core.py",
+        "function_name": "valid_contextj",
+        "rationale": "The valid_contextj() function contains backward and forward scanning loops that check Unicode joining types of adjacent characters, but does not correctly handle all joining type cases, causing excessive CPU iterations for certain crafted inputs.",
+        "schema_version": "1.0",
+        "start_line": 139
+      },
+      "task_id": "idna-cve-2024-3651"
+    }
+  ],
+  "attempts": 3,
+  "baseline": {
+    "schema_version": "1.0",
+    "snapshot": {
+      "archive_sha256": "230dcdbf39783a173c8b6f5967e49a0c880bbd84dd4bc6d3451e468ef2706461",
+      "commit": "1fce7d984da347f88112de942a5dec2f5844d566",
+      "schema_version": "1.0",
+      "tree_digest": "a2817d00e2c54df69a9983947505289a0adc3181"
+    },
+    "stages": [
+      {
+        "artifacts": [
+          "harness-sha256:ac739060f9160cac10cb4dec5c578ce436508dd545c4d6bfe72556f3fa2fbcba"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.initial",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "validation-plan-sha256:f0a518311797d9f32be4678ff2c76e1c2ed583e0b05c83399cd8994827d7bfe9"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.build",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "no_commands_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.build",
+        "verdict": "skipped"
+      },
+      {
+        "artifacts": [],
+        "command_result": {
+          "command": {
+            "argv": [
+              "python",
+              "-m",
+              "pytest",
+              "/harness/test_regression_cve_2024_3651.py",
+              "-q",
+              "--tb=short",
+              "-p",
+              "no:cacheprovider"
+            ],
+            "cwd": ".",
+            "name": "regression",
+            "required": true,
+            "schema_version": "1.0",
+            "timeout_seconds": 60.0
+          },
+          "duration_seconds": 0.548676959995646,
+          "reason_code": "ok",
+          "returncode": 0,
+          "schema_version": "1.0",
+          "stderr": "",
+          "stdout": ".......                                                                  [100%]\n7 passed in 0.02s\n",
+          "truncated": false,
+          "verdict": "pass"
+        },
+        "message": "",
+        "reason_code": "ok",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.test.0",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.security",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "harness-sha256:ac739060f9160cac10cb4dec5c578ce436508dd545c4d6bfe72556f3fa2fbcba"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.security",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": {
+          "command": {
+            "argv": [
+              "python",
+              "/harness/poc.py"
+            ],
+            "cwd": ".",
+            "name": "idna-redos-poc",
+            "required": true,
+            "schema_version": "1.0",
+            "timeout_seconds": 10.0
+          },
+          "duration_seconds": 2.4183332870015875,
+          "reason_code": "ok",
+          "returncode": 0,
+          "schema_version": "1.0",
+          "stderr": "",
+          "stdout": "{\"elapsed_ms\":2000.1,\"harness_ok\":true,\"outcome\":\"vulnerable\",\"payload_len\":6003,\"schema_version\":\"1.0\"}",
+          "truncated": false,
+          "verdict": "pass"
+        },
+        "message": "",
+        "reason_code": "baseline_vulnerability_reproduced",
+        "schema_version": "1.0",
+        "security_outcome": "vulnerable",
+        "stage": "baseline.poc",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "scanner_not_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.scanner",
+        "verdict": "skipped"
+      }
+    ],
+    "summary": "baseline vulnerability evidence established",
+    "task_id": "idna-cve-2024-3651",
+    "usable": true
+  },
+  "budget": {
+    "batch_size": 3,
+    "max_candidates": 24,
+    "max_cost_usd": 5.0,
+    "max_elapsed_seconds": 2400.0,
+    "max_model_calls": 20,
+    "max_rounds": 3,
+    "max_validations": 20,
+    "schema_version": "1.0"
+  },
+  "chosen": null,
+  "cost": {
+    "candidates_seen": 1,
+    "candidates_validated": 0,
+    "completion_tokens": 143,
+    "cost_usd": 0.0,
+    "elapsed_seconds": 353.70567379200656,
+    "model_calls": 3,
+    "persistence_seconds": 1.0,
+    "prompt_tokens": 977,
+    "rounds": 3,
+    "schema_version": "1.0"
+  },
+  "input_fingerprint": "434f274db9526224ec90d83cc063b62e3024940ffb67117f7921459edcdb79c6",
+  "run_id": "f6f14444aea84cafa33f13d86e28b176",
+  "schema_version": "1.0",
+  "task_id": "idna-cve-2024-3651",
+  "trace": [
+    {
+      "attributes": [
+        [
+          "run_id",
+          "f6f14444aea84cafa33f13d86e28b176"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_started",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 0,
+      "task_id": "idna-cve-2024-3651"
+    },
+    {
+      "attributes": [],
+      "candidate_id": null,
+      "event": "baseline_ready",
+      "message": "baseline vulnerability evidence established",
+      "schema_version": "1.0",
+      "sequence": 1,
+      "task_id": "idna-cve-2024-3651"
+    },
+    {
+      "attributes": [
+        [
+          "locations",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "localized",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 2,
+      "task_id": "idna-cve-2024-3651"
+    },
+    {
+      "attributes": [
+        [
+          "count",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "provider_errors",
+      "message": "llama3.3:70b sample 1: BlockEditError: overlapping_edits: lines 149-168 and 161-168 overlap",
+      "schema_version": "1.0",
+      "sequence": 3,
+      "task_id": "idna-cve-2024-3651"
+    },
+    {
+      "attributes": [
+        [
+          "round",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "round_empty",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 4,
+      "task_id": "idna-cve-2024-3651"
+    },
+    {
+      "attributes": [
+        [
+          "count",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "provider_errors",
+      "message": "llama3.3:70b sample 1: BlockEditError: overlapping_edits: lines 149-168 and 161-168 overlap",
+      "schema_version": "1.0",
+      "sequence": 5,
+      "task_id": "idna-cve-2024-3651"
+    },
+    {
+      "attributes": [
+        [
+          "round",
+          "2"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "round_empty",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 6,
+      "task_id": "idna-cve-2024-3651"
+    },
+    {
+      "attributes": [
+        [
+          "count",
+          "1"
+        ],
+        [
+          "round",
+          "3"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "candidates_generated",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 7,
+      "task_id": "idna-cve-2024-3651"
+    },
+    {
+      "attributes": [],
+      "candidate_id": "bb7818343347d4a627ac18fd160009ec2b351da034e863c23f7ce77606fa6e6d",
+      "event": "critic_reject",
+      "message": "invalid_hunk: hunk line count mismatch before line 25",
+      "schema_version": "1.0",
+      "sequence": 8,
+      "task_id": "idna-cve-2024-3651"
+    },
+    {
+      "attributes": [
+        [
+          "chosen",
+          "none"
+        ],
+        [
+          "elapsed",
+          "352.705674"
+        ],
+        [
+          "input_fingerprint",
+          "434f274db9526224ec90d83cc063b62e3024940ffb67117f7921459edcdb79c6"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_finished",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 9,
+      "task_id": "idna-cve-2024-3651"
+    }
+  ],
+  "validations": []
+}

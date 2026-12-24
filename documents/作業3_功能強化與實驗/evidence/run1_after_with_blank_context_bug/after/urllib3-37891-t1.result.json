@@ -1,0 +1,446 @@
+{
+  "all_candidates": [
+    {
+      "candidate_id": "db9b8484184d1ff25641f8cfd8ae95e0d31e0e27013ec405bee3fe63f8131ef1",
+      "diff": "diff --git a/src/urllib3/util/retry.py b/src/urllib3/util/retry.py\n--- a/src/urllib3/util/retry.py\n+++ b/src/urllib3/util/retry.py\n@@ -187,6 +187,6 @@\n     RETRY_AFTER_STATUS_CODES = frozenset([413, 429, 503])\n \n     #: Default headers to be used for ``remove_headers_on_redirect``\n-    DEFAULT_REMOVE_HEADERS_ON_REDIRECT = frozenset([\"Cookie\", \"Authorization\"])\n+    DEFAULT_REMOVE_HEADERS_ON_REDIRECT = frozenset([\"Cookie\", \"Authorization\", \"Proxy-Authorization\"])\n \n     #: Default maximum backoff time.\n",
+      "generated_by": "llama3.3:70b",
+      "rationale": "model pool sample 1",
+      "schema_version": "1.0",
+      "target_location": {
+        "confidence": 0.9,
+        "end_line": 189,
+        "file_path": "src/urllib3/util/retry.py",
+        "function_name": "Retry.DEFAULT_REMOVE_HEADERS_ON_REDIRECT",
+        "rationale": "The DEFAULT_REMOVE_HEADERS_ON_REDIRECT class variable does not include all sensitive authentication headers that should be stripped when following cross-origin redirects.",
+        "schema_version": "1.0",
+        "start_line": 188
+      },
+      "task_id": "urllib3-cve-2024-37891"
+    }
+  ],
+  "attempts": 1,
+  "baseline": {
+    "schema_version": "1.0",
+    "snapshot": {
+      "archive_sha256": "574550cc4bb2dfbe5dbeab0f0db0abb0be7028a50a9d5a6292a5dcf6a2457e3a",
+      "commit": "22a38f2e0b9a2c3301ab34d78f12337c542f7bb5",
+      "schema_version": "1.0",
+      "tree_digest": "b6e8dbcce9e062023443113cbecb9a5d5c460e7b"
+    },
+    "stages": [
+      {
+        "artifacts": [
+          "harness-sha256:b31a11bee58a36d8ffd78a05bff3ce43f1fe76c272c31bc09366714f964271c3"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.initial",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "validation-plan-sha256:a04aff2f62536b4749a6dcce87c5fad85824c74a843978b42f884972432f5436"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.build",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "no_commands_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.build",
+        "verdict": "skipped"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "no_commands_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.test",
+        "verdict": "skipped"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.security",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "harness-sha256:b31a11bee58a36d8ffd78a05bff3ce43f1fe76c272c31bc09366714f964271c3"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.security",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": {
+          "command": {
+            "argv": [
+              "python",
+              "/harness/poc.py"
+            ],
+            "cwd": ".",
+            "name": "urllib3-proxy-auth-leak-poc",
+            "required": true,
+            "schema_version": "1.0",
+            "timeout_seconds": 30.0
+          },
+          "duration_seconds": 0.35065168800065294,
+          "reason_code": "ok",
+          "returncode": 0,
+          "schema_version": "1.0",
+          "stderr": "",
+          "stdout": "{\"detail\":\"Proxy-Authorization present in cross-origin redirect request to evil.example.com/steal; value='Basic dXNlcjpwYXNz'\",\"harness_ok\":true,\"outcome\":\"vulnerable\",\"schema_version\":\"1.0\"}",
+          "truncated": false,
+          "verdict": "pass"
+        },
+        "message": "",
+        "reason_code": "baseline_vulnerability_reproduced",
+        "schema_version": "1.0",
+        "security_outcome": "vulnerable",
+        "stage": "baseline.poc",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "scanner_not_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.scanner",
+        "verdict": "skipped"
+      }
+    ],
+    "summary": "baseline vulnerability evidence established",
+    "task_id": "urllib3-cve-2024-37891",
+    "usable": true
+  },
+  "budget": {
+    "batch_size": 3,
+    "max_candidates": 24,
+    "max_cost_usd": 5.0,
+    "max_elapsed_seconds": 2400.0,
+    "max_model_calls": 20,
+    "max_rounds": 3,
+    "max_validations": 20,
+    "schema_version": "1.0"
+  },
+  "chosen": {
+    "candidate_id": "db9b8484184d1ff25641f8cfd8ae95e0d31e0e27013ec405bee3fe63f8131ef1",
+    "diff": "diff --git a/src/urllib3/util/retry.py b/src/urllib3/util/retry.py\n--- a/src/urllib3/util/retry.py\n+++ b/src/urllib3/util/retry.py\n@@ -187,6 +187,6 @@\n     RETRY_AFTER_STATUS_CODES = frozenset([413, 429, 503])\n \n     #: Default headers to be used for ``remove_headers_on_redirect``\n-    DEFAULT_REMOVE_HEADERS_ON_REDIRECT = frozenset([\"Cookie\", \"Authorization\"])\n+    DEFAULT_REMOVE_HEADERS_ON_REDIRECT = frozenset([\"Cookie\", \"Authorization\", \"Proxy-Authorization\"])\n \n     #: Default maximum backoff time.\n",
+    "generated_by": "llama3.3:70b",
+    "rationale": "model pool sample 1",
+    "schema_version": "1.0",
+    "target_location": {
+      "confidence": 0.9,
+      "end_line": 189,
+      "file_path": "src/urllib3/util/retry.py",
+      "function_name": "Retry.DEFAULT_REMOVE_HEADERS_ON_REDIRECT",
+      "rationale": "The DEFAULT_REMOVE_HEADERS_ON_REDIRECT class variable does not include all sensitive authentication headers that should be stripped when following cross-origin redirects.",
+      "schema_version": "1.0",
+      "start_line": 188
+    },
+    "task_id": "urllib3-cve-2024-37891"
+  },
+  "cost": {
+    "candidates_seen": 1,
+    "candidates_validated": 1,
+    "completion_tokens": 73,
+    "cost_usd": 0.0,
+    "elapsed_seconds": 31.921976429002825,
+    "model_calls": 1,
+    "persistence_seconds": 1.0,
+    "prompt_tokens": 545,
+    "rounds": 1,
+    "schema_version": "1.0"
+  },
+  "input_fingerprint": "a5ac54d35b37ee9b9e9fc97efc21f5a541faeffa3a630d70c7155143137bf644",
+  "run_id": "091b37aeba174d04a0ef67bf20347523",
+  "schema_version": "1.0",
+  "task_id": "urllib3-cve-2024-37891",
+  "trace": [
+    {
+      "attributes": [
+        [
+          "run_id",
+          "091b37aeba174d04a0ef67bf20347523"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_started",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 0,
+      "task_id": "urllib3-cve-2024-37891"
+    },
+    {
+      "attributes": [],
+      "candidate_id": null,
+      "event": "baseline_ready",
+      "message": "baseline vulnerability evidence established",
+      "schema_version": "1.0",
+      "sequence": 1,
+      "task_id": "urllib3-cve-2024-37891"
+    },
+    {
+      "attributes": [
+        [
+          "locations",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "localized",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 2,
+      "task_id": "urllib3-cve-2024-37891"
+    },
+    {
+      "attributes": [
+        [
+          "count",
+          "1"
+        ],
+        [
+          "round",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "candidates_generated",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 3,
+      "task_id": "urllib3-cve-2024-37891"
+    },
+    {
+      "attributes": [],
+      "candidate_id": "db9b8484184d1ff25641f8cfd8ae95e0d31e0e27013ec405bee3fe63f8131ef1",
+      "event": "critic_pass",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 4,
+      "task_id": "urllib3-cve-2024-37891"
+    },
+    {
+      "attributes": [
+        [
+          "verdict",
+          "verified_fix"
+        ]
+      ],
+      "candidate_id": "db9b8484184d1ff25641f8cfd8ae95e0d31e0e27013ec405bee3fe63f8131ef1",
+      "event": "candidate_validated",
+      "message": "required differential security evidence passed",
+      "schema_version": "1.0",
+      "sequence": 5,
+      "task_id": "urllib3-cve-2024-37891"
+    },
+    {
+      "attributes": [],
+      "candidate_id": "db9b8484184d1ff25641f8cfd8ae95e0d31e0e27013ec405bee3fe63f8131ef1",
+      "event": "verified_fix_selected",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 6,
+      "task_id": "urllib3-cve-2024-37891"
+    },
+    {
+      "attributes": [
+        [
+          "chosen",
+          "db9b8484184d1ff25641f8cfd8ae95e0d31e0e27013ec405bee3fe63f8131ef1"
+        ],
+        [
+          "elapsed",
+          "30.921976"
+        ],
+        [
+          "input_fingerprint",
+          "a5ac54d35b37ee9b9e9fc97efc21f5a541faeffa3a630d70c7155143137bf644"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_finished",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 7,
+      "task_id": "urllib3-cve-2024-37891"
+    }
+  ],
+  "validations": [
+    {
+      "candidate_id": "db9b8484184d1ff25641f8cfd8ae95e0d31e0e27013ec405bee3fe63f8131ef1",
+      "overall": "verified_fix",
+      "schema_version": "1.0",
+      "snapshot": {
+        "archive_sha256": "574550cc4bb2dfbe5dbeab0f0db0abb0be7028a50a9d5a6292a5dcf6a2457e3a",
+        "commit": "22a38f2e0b9a2c3301ab34d78f12337c542f7bb5",
+        "schema_version": "1.0",
+        "tree_digest": "b6e8dbcce9e062023443113cbecb9a5d5c460e7b"
+      },
+      "stages": [
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "baseline_usable",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.baseline",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [
+            "harness-sha256:b31a11bee58a36d8ffd78a05bff3ce43f1fe76c272c31bc09366714f964271c3"
+          ],
+          "command_result": null,
+          "message": "",
+          "reason_code": "trusted_harness_verified",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.harness.initial",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "snapshot_materialized",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.snapshot.build",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "patch_applied",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.patch.build",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "no_commands_configured",
+          "schema_version": "1.0",
+          "security_outcome": "not_available",
+          "stage": "candidate.build",
+          "verdict": "skipped"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "no_commands_configured",
+          "schema_version": "1.0",
+          "security_outcome": "not_available",
+          "stage": "candidate.test",
+          "verdict": "skipped"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "snapshot_materialized",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.snapshot.security",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "patch_applied",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.patch.security",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [
+            "harness-sha256:b31a11bee58a36d8ffd78a05bff3ce43f1fe76c272c31bc09366714f964271c3"
+          ],
+          "command_result": null,
+          "message": "",
+          "reason_code": "trusted_harness_verified",
+          "schema_version": "1.0",
+          "security_outcome": null,
+          "stage": "candidate.harness.security",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": {
+            "command": {
+              "argv": [
+                "python",
+                "/harness/poc.py"
+              ],
+              "cwd": ".",
+              "name": "urllib3-proxy-auth-leak-poc",
+              "required": true,
+              "schema_version": "1.0",
+              "timeout_seconds": 30.0
+            },
+            "duration_seconds": 0.4160980890010251,
+            "reason_code": "ok",
+            "returncode": 0,
+            "schema_version": "1.0",
+            "stderr": "",
+            "stdout": "{\"detail\":\"Proxy-Authorization stripped on cross-origin redirect — DEFAULT_REMOVE_HEADERS_ON_REDIRECT contains 'Proxy-Authorization'\",\"harness_ok\":true,\"outcome\":\"blocked\",\"schema_version\":\"1.0\"}",
+            "truncated": false,
+            "verdict": "pass"
+          },
+          "message": "",
+          "reason_code": "patched_exploit_blocked",
+          "schema_version": "1.0",
+          "security_outcome": "blocked",
+          "stage": "candidate.poc",
+          "verdict": "pass"
+        },
+        {
+          "artifacts": [],
+          "command_result": null,
+          "message": "",
+          "reason_code": "scanner_not_configured",
+          "schema_version": "1.0",
+          "security_outcome": "not_available",
+          "stage": "candidate.scanner",
+          "verdict": "skipped"
+        }
+      ],
+      "summary": "required differential security evidence passed"
+    }
+  ]
+}

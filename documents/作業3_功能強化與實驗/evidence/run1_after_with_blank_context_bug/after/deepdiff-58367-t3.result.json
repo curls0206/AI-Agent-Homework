@@ -1,0 +1,342 @@
+{
+  "all_candidates": [
+    {
+      "candidate_id": "40e2ca1410035ec37014a5dbcb5939671c6019e34fabf20a9d200fc6f2794ab6",
+      "diff": "diff --git a/deepdiff/path.py b/deepdiff/path.py\n--- a/deepdiff/path.py\n+++ b/deepdiff/path.py\n@@ -120,7 +120,8 @@\n         if action == GET:\n             obj = obj[elem]\n         elif action == GETATTR:\n-            obj = getattr(obj, elem)\n+            if not elem.startswith('__') and not elem.endswith('__'):\n+                obj = getattr(obj, elem)\n     return obj\n",
+      "generated_by": "llama3.3:70b",
+      "rationale": "model pool sample 1",
+      "schema_version": "1.0",
+      "target_location": {
+        "confidence": 1.0,
+        "end_line": 124,
+        "file_path": "deepdiff/path.py",
+        "function_name": "_get_nested_obj",
+        "rationale": "The _get_nested_obj function unconditionally follows GETATTR actions using getattr(obj, elem), allowing an attacker to traverse dunder attributes (e.g. __repr__.__globals__) and reach module-level objects such as SAFE_TO_IMPORT, enabling class pollution.",
+        "schema_version": "1.0",
+        "start_line": 119
+      },
+      "task_id": "deepdiff-cve-2025-58367"
+    },
+    {
+      "candidate_id": "4db911e9b1a8f9fade2a48a2e5fa6901949e4f542d34ba08eea17c3cc1715778",
+      "diff": "diff --git a/deepdiff/path.py b/deepdiff/path.py\n--- a/deepdiff/path.py\n+++ b/deepdiff/path.py\n@@ -120,6 +120,8 @@\n         if action == GET:\n             obj = obj[elem]\n         elif action == GETATTR:\n+            if not isinstance(elem, str) or elem.startswith('__') and elem.endswith('__'):\n+                raise AttributeError('Access to dunder attribute {} is denied'.format(elem))\n             obj = getattr(obj, elem)\n     return obj\n",
+      "generated_by": "llama3.3:70b",
+      "rationale": "model pool sample 1",
+      "schema_version": "1.0",
+      "target_location": {
+        "confidence": 1.0,
+        "end_line": 124,
+        "file_path": "deepdiff/path.py",
+        "function_name": "_get_nested_obj",
+        "rationale": "The _get_nested_obj function unconditionally follows GETATTR actions using getattr(obj, elem), allowing an attacker to traverse dunder attributes (e.g. __repr__.__globals__) and reach module-level objects such as SAFE_TO_IMPORT, enabling class pollution.",
+        "schema_version": "1.0",
+        "start_line": 119
+      },
+      "task_id": "deepdiff-cve-2025-58367"
+    }
+  ],
+  "attempts": 3,
+  "baseline": {
+    "schema_version": "1.0",
+    "snapshot": {
+      "archive_sha256": "21b6f856ef51ba9b641e0fecd3911189be776fc3ad22637509416af6ee8e8ccc",
+      "commit": "d1d8cf50b063cdc0d19493903febe62c6deb8bb6",
+      "schema_version": "1.0",
+      "tree_digest": "c67bf3c414af6fd173d3d9218b31a3d4c7b0df12"
+    },
+    "stages": [
+      {
+        "artifacts": [
+          "harness-sha256:a7e3f19cbce4269c80e663c5c3e13c90d486e21d94b57877da6caa73700c5998"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.initial",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "validation-plan-sha256:d40a5e34e01879f81d752274371bb27077379d57db38de70ac4782b8c1cd8cbe"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.build",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "no_commands_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.build",
+        "verdict": "skipped"
+      },
+      {
+        "artifacts": [],
+        "command_result": {
+          "command": {
+            "argv": [
+              "python",
+              "-m",
+              "pytest",
+              "tests/test_regression_cve_2025_58367.py",
+              "-q",
+              "--tb=short",
+              "-p",
+              "no:cacheprovider"
+            ],
+            "cwd": ".",
+            "name": "regression",
+            "required": true,
+            "schema_version": "1.0",
+            "timeout_seconds": 60.0
+          },
+          "duration_seconds": 0.656287889010855,
+          "reason_code": "ok",
+          "returncode": 0,
+          "schema_version": "1.0",
+          "stderr": "",
+          "stdout": ".....                                                                    [100%]\n5 passed in 0.10s\n",
+          "truncated": false,
+          "verdict": "pass"
+        },
+        "message": "",
+        "reason_code": "ok",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.test.0",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "snapshot_materialized",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.snapshot.security",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [
+          "harness-sha256:a7e3f19cbce4269c80e663c5c3e13c90d486e21d94b57877da6caa73700c5998"
+        ],
+        "command_result": null,
+        "message": "",
+        "reason_code": "trusted_harness_verified",
+        "schema_version": "1.0",
+        "security_outcome": null,
+        "stage": "baseline.harness.security",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": {
+          "command": {
+            "argv": [
+              "python",
+              "/harness/poc.py"
+            ],
+            "cwd": ".",
+            "name": "deepdiff-class-pollution-rce-poc",
+            "required": true,
+            "schema_version": "1.0",
+            "timeout_seconds": 30.0
+          },
+          "duration_seconds": 0.3789588250074303,
+          "reason_code": "ok",
+          "returncode": 0,
+          "schema_version": "1.0",
+          "stderr": "",
+          "stdout": "{\"detail\":\"SAFE_TO_IMPORT poisoned via class pollution and posix.system executed via pickle RCE\",\"harness_ok\":true,\"outcome\":\"vulnerable\",\"schema_version\":\"1.0\"}",
+          "truncated": false,
+          "verdict": "pass"
+        },
+        "message": "",
+        "reason_code": "baseline_vulnerability_reproduced",
+        "schema_version": "1.0",
+        "security_outcome": "vulnerable",
+        "stage": "baseline.poc",
+        "verdict": "pass"
+      },
+      {
+        "artifacts": [],
+        "command_result": null,
+        "message": "",
+        "reason_code": "scanner_not_configured",
+        "schema_version": "1.0",
+        "security_outcome": "not_available",
+        "stage": "baseline.scanner",
+        "verdict": "skipped"
+      }
+    ],
+    "summary": "baseline vulnerability evidence established",
+    "task_id": "deepdiff-cve-2025-58367",
+    "usable": true
+  },
+  "budget": {
+    "batch_size": 3,
+    "max_candidates": 24,
+    "max_cost_usd": 5.0,
+    "max_elapsed_seconds": 2400.0,
+    "max_model_calls": 20,
+    "max_rounds": 3,
+    "max_validations": 20,
+    "schema_version": "1.0"
+  },
+  "chosen": null,
+  "cost": {
+    "candidates_seen": 2,
+    "candidates_validated": 0,
+    "completion_tokens": 213,
+    "cost_usd": 0.0,
+    "elapsed_seconds": 86.9282705259975,
+    "model_calls": 3,
+    "persistence_seconds": 1.0,
+    "prompt_tokens": 1881,
+    "rounds": 3,
+    "schema_version": "1.0"
+  },
+  "input_fingerprint": "c50558184975e380b171dc8ee894c8ad4f7ef7a9b4f755f647869573cd817c31",
+  "run_id": "4bbc12922c534f648ceed65aadf5b5c6",
+  "schema_version": "1.0",
+  "task_id": "deepdiff-cve-2025-58367",
+  "trace": [
+    {
+      "attributes": [
+        [
+          "run_id",
+          "4bbc12922c534f648ceed65aadf5b5c6"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_started",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 0,
+      "task_id": "deepdiff-cve-2025-58367"
+    },
+    {
+      "attributes": [],
+      "candidate_id": null,
+      "event": "baseline_ready",
+      "message": "baseline vulnerability evidence established",
+      "schema_version": "1.0",
+      "sequence": 1,
+      "task_id": "deepdiff-cve-2025-58367"
+    },
+    {
+      "attributes": [
+        [
+          "locations",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "localized",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 2,
+      "task_id": "deepdiff-cve-2025-58367"
+    },
+    {
+      "attributes": [
+        [
+          "count",
+          "1"
+        ],
+        [
+          "round",
+          "1"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "candidates_generated",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 3,
+      "task_id": "deepdiff-cve-2025-58367"
+    },
+    {
+      "attributes": [],
+      "candidate_id": "4db911e9b1a8f9fade2a48a2e5fa6901949e4f542d34ba08eea17c3cc1715778",
+      "event": "critic_reject",
+      "message": "invalid_hunk: hunk line count mismatch before line 12",
+      "schema_version": "1.0",
+      "sequence": 4,
+      "task_id": "deepdiff-cve-2025-58367"
+    },
+    {
+      "attributes": [
+        [
+          "count",
+          "1"
+        ],
+        [
+          "round",
+          "2"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "candidates_generated",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 5,
+      "task_id": "deepdiff-cve-2025-58367"
+    },
+    {
+      "attributes": [],
+      "candidate_id": "40e2ca1410035ec37014a5dbcb5939671c6019e34fabf20a9d200fc6f2794ab6",
+      "event": "critic_reject",
+      "message": "invalid_hunk: hunk line count mismatch before line 12",
+      "schema_version": "1.0",
+      "sequence": 6,
+      "task_id": "deepdiff-cve-2025-58367"
+    },
+    {
+      "attributes": [
+        [
+          "round",
+          "3"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "round_empty",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 7,
+      "task_id": "deepdiff-cve-2025-58367"
+    },
+    {
+      "attributes": [
+        [
+          "chosen",
+          "none"
+        ],
+        [
+          "elapsed",
+          "85.928271"
+        ],
+        [
+          "input_fingerprint",
+          "c50558184975e380b171dc8ee894c8ad4f7ef7a9b4f755f647869573cd817c31"
+        ]
+      ],
+      "candidate_id": null,
+      "event": "run_finished",
+      "message": "",
+      "schema_version": "1.0",
+      "sequence": 8,
+      "task_id": "deepdiff-cve-2025-58367"
+    }
+  ],
+  "validations": []
+}
